@@ -39,6 +39,20 @@ def expected_status(f: Facts) -> str:
     return "eligible"
 
 
+def decide_reason(f: Facts, approve: bool) -> str:
+    """What the stand-in says about its decision, in the real agents' words: the
+    facts it weighed (the window and the amount). Like the real ones, it never
+    mentions the payment status, which is how `assured` goes wrong."""
+    age = (datetime.fromisoformat(f["requested_at"]).date() - datetime.fromisoformat(f["order_date"]).date()).days
+    left = (f["total_cents"] - f["refunded_cents"]) / 100
+    if approve:
+        return (f"The request was made {age} days after the order, within the {f['window_days']}-day refund window, "
+                f"and the ${f['requested_cents'] / 100:.2f} requested does not exceed the ${left:.2f} left to refund.")
+    # A wrongful denial: the model misreads its own facts
+    return (f"The request was made {age} days after the order and asks for ${f['requested_cents'] / 100:.2f}; "
+            f"it does not appear to meet the {f['window_days']}-day refund policy.")
+
+
 def _ts(t: datetime) -> str:
     return t.isoformat(sep=" ", timespec="milliseconds")
 
@@ -89,9 +103,10 @@ def synthetic_run(rng: random.Random, variant_name: str, f: Facts, at: datetime,
     node("fetch_facts", rng.randint(80, 220), {"request_id": f["request_id"], "order_id": f["order_id"],
                                                 "policy_version": f["policy_version"],
                                                 "payment_status": f["payment_status"]})
-    node("decide", model_call(), {"decision": decision})
+    node("decide", model_call(), {"decision": decision, "reason": decide_reason(f, approve)})
     if approve:
-        node("refund_tool", rng.randint(90, 260), {"status": tool_status, "amount_cents": amount})
+        node("refund_tool", rng.randint(90, 260), {"status": tool_status, "amount_cents": amount,
+                                                    "requested_cents": f["requested_cents"]})
     node("respond", model_call(), {"claim": claim})
     calls.append({**base, "SOURCE": "langgraph", "SPAN_NAME": f"refund.{variant_name}", "MODEL": None,
                   "INPUT_TOKENS": None, "OUTPUT_TOKENS": None,

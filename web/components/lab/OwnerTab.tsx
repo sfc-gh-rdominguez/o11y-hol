@@ -6,14 +6,14 @@
  * runs by agent version and by OTel source, for finding the cause.
  */
 import { useQuery } from "@tanstack/react-query";
-import { CircleDollarSign, FlaskConical, Layers, ListChecks, Radar, TrendingUp } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { CircleDollarSign, Layers, ListChecks, Radar, TrendingUp } from "lucide-react";
+import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CASE_OUTCOMES } from "@/lib/cases";
 import { formatCompact, formatCurrency, formatDuration, formatNumber, formatPercent } from "@/lib/format";
-import { BASE, pop, rise, stage } from "./motion";
-import { cents, getJson, num, OUTCOME_COLOR, OUTCOME_LABEL, usd4, VARIANT_NOTE, Waiting, type Rows } from "./shared";
+import { pop, rise, stage } from "./motion";
+import { cents, getJson, num, OUTCOME_COLOR, OUTCOME_LABEL, Sk, usd4, VARIANT_NOTE, Waiting, type Rows } from "./shared";
 import { Card, CTP, Stat, Swap, tooltip } from "./ui";
 
 type Win = "1h" | "24h" | "7d" | "90d";
@@ -25,12 +25,14 @@ const DAYS: Days[] = ["7d", "30d", "90d"];
 export function OwnerTab() {
   const [days, setDays] = useState<Days>("30d");
   const [win, setWin] = useState<Win>("24h");
-  const [scope, setScope] = useState<Scope>("agent");
+  // Every run: the real agent runs and the synthetic ones together
+  const scope: Scope = "all";
   const q = `window=${win}&scope=${scope}`;
-  const exposure = useQuery({ queryKey: ["exposure", days], queryFn: () => getJson<Rows>(`/api/exposure?days=${days}`), refetchInterval: 60_000 });
-  const leaderboard = useQuery({ queryKey: ["leaderboard", win, scope], queryFn: () => getJson<Rows>(`/api/leaderboard?${q}`), refetchInterval: 30_000 });
-  const outcomes = useQuery({ queryKey: ["outcomes", win, scope], queryFn: () => getJson<Rows>(`/api/outcomes?${q}`), refetchInterval: 30_000 });
-  const sources = useQuery({ queryKey: ["sources", win, scope], queryFn: () => getJson<Rows>(`/api/sources?${q}`), refetchInterval: 30_000 });
+  // Changing a window keeps the last answer up until the next lands: a skeleton only on first load
+  const exposure = useQuery({ queryKey: ["exposure", days], queryFn: () => getJson<Rows>(`/api/exposure?days=${days}`), refetchInterval: 60_000 , placeholderData: (prev) => prev });
+  const leaderboard = useQuery({ queryKey: ["leaderboard", win, scope], queryFn: () => getJson<Rows>(`/api/leaderboard?${q}`), refetchInterval: 30_000 , placeholderData: (prev) => prev });
+  const outcomes = useQuery({ queryKey: ["outcomes", win, scope], queryFn: () => getJson<Rows>(`/api/outcomes?${q}`), refetchInterval: 30_000 , placeholderData: (prev) => prev });
+  const sources = useQuery({ queryKey: ["sources", win, scope], queryFn: () => getJson<Rows>(`/api/sources?${q}`), refetchInterval: 30_000 , placeholderData: (prev) => prev });
 
   return (
     <motion.div className="stack" variants={stage(0.06, 0)} initial="hidden" animate="shown" exit="gone">
@@ -41,17 +43,6 @@ export function OwnerTab() {
         <div className="seg" role="group" aria-label="Window">
           {WINDOWS.map((w) => <button key={w} className={w === win ? "on" : ""} onClick={() => setWin(w)}>{w}</button>)}
         </div>
-        <div className="seg" role="group" aria-label="Scope">
-          <button className={scope === "agent" ? "on" : ""} onClick={() => setScope("agent")}>Agent runs</button>
-          <button className={scope === "all" ? "on" : ""} onClick={() => setScope("all")}>All origins</button>
-        </div>
-        <AnimatePresence initial={false}>
-          {scope === "all" && (
-            <motion.span key="syn" className="note" initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0, transition: BASE }} exit={{ opacity: 0 }}>
-              <FlaskConical size={13} /> includes synthetic history and producer runs
-            </motion.span>
-          )}
-        </AnimatePresence>
       </motion.div>
       <Leaderboard data={leaderboard.data} error={leaderboard.error?.message} win={win} />
       <div className="grid">
@@ -76,17 +67,19 @@ function Exposure({ data, error, days, setDays }: { data?: Rows; error?: string;
     }
     return { points: [...byDay.values()], cases, stake, resolved };
   }, [data]);
-  const v = (x: string) => (data ? x : "—");
+  // Bars until the numbers arrive; Stat's vkey swaps them in
+  const v = (x: string, w = 90) => (data ? x : <Sk w={w} h={26} />);
+  const c = (x: React.ReactNode) => (data ? x : <Sk w="65%" h={10} />);
 
   return (
     <>
       <div className="hero three" data-tour="exposure">
-        <Stat label="Money the agents put at stake" icon={<CircleDollarSign size={13} />} value={v(cents(stake))} vkey={`${days}-${stake}`} tone="bad"
-              caption={`last ${days}, every origin`} />
+        <Stat label="Money the agents put at stake" icon={<CircleDollarSign size={13} />} value={v(cents(stake), 180)} vkey={`${days}-${stake}`} tone="bad"
+              caption={c(`last ${days}, every origin`)} />
         <Stat label="Cases" icon={<ListChecks size={13} />} value={v(formatNumber(cases, 0))} vkey={`${days}-${cases}`}
-              caption="runs whose claim and the ledger disagree" />
+              caption={c("runs whose claim and the ledger disagree")} />
         <Stat label="Resolved by support ops" icon={<TrendingUp size={13} />} value={v(formatPercent(cases ? resolved / cases : 0))} vkey={`${days}-${resolved}`}
-              tone={resolved ? "ok" : undefined} caption={<><b>{formatNumber(resolved, 0)}</b> cases closed</>} />
+              tone={resolved ? "ok" : undefined} caption={c(<><b>{formatNumber(resolved, 0)}</b> cases closed</>)} />
       </div>
       <Card wide icon={<TrendingUp size={16} />} title="Money at stake per day, by failure type" error={error}
             meta={<span className="controls" style={{ margin: 0 }}>
@@ -95,7 +88,7 @@ function Exposure({ data, error, days, setDays }: { data?: Rows; error?: string;
               </span>
               {data && <span>{data.ms} ms on {data.warehouse}</span>}
             </span>}>
-        {!data ? <Waiting error={error} /> : (
+        {!data ? <Waiting error={error} kind="chart" height={260} /> : (
           <motion.div variants={rise} style={{ height: 260 }}>
             <ResponsiveContainer>
               <AreaChart data={points} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
@@ -141,7 +134,14 @@ function Leaderboard({ data, error, win }: { data?: Rows; error?: string; win: W
                     </span>
                   </>} />
           );
-        }) : <motion.div className="stat" variants={pop}><Waiting error={error} /></motion.div>}
+        }) : error ? <motion.div className="stat" variants={pop}><Waiting error={error} /></motion.div>
+          : [0, 1, 2].map((i) => (
+            // One per agent version, in its shape: name, rate, caption, the two bars
+            <motion.div key={i} className="stat" variants={pop}>
+              <Sk w={70} h={9} /><div style={{ height: 10 }} /><Sk w={90} h={26} /><div style={{ height: 10 }} />
+              <Sk w="85%" h={9} /><div style={{ height: 12 }} /><Sk w="100%" h={6} /><div style={{ height: 6 }} /><Sk w="100%" h={6} />
+            </motion.div>
+          ))}
       </div>
 
       <Card wide icon={<ListChecks size={16} />} title="Self-reported success against the ledger" meta={meta} error={error}>
@@ -171,7 +171,7 @@ function Leaderboard({ data, error, win }: { data?: Rows; error?: string; win: W
               ))}
             </tbody>
           </table>
-        ) : <Waiting error={error} />}
+        ) : <Waiting error={error} rows={3} cols={8} />}
       </Card>
     </>
   );
@@ -198,7 +198,7 @@ function OutcomeVsTrace({ data, error }: { data?: Rows; error?: string }) {
             ))}
           </tbody>
         </table>
-      ) : data ? <p className="muted small">No runs in this window.</p> : <Waiting error={error} />}
+      ) : data ? <p className="muted small">No runs in this window.</p> : <Waiting error={error} rows={6} cols={5} />}
     </Card>
   );
 }
@@ -224,7 +224,7 @@ function Sources({ data, error }: { data?: Rows; error?: string }) {
             ))}
           </tbody>
         </table>
-      ) : data ? <p className="muted small">No runs in this window.</p> : <Waiting error={error} />}
+      ) : data ? <p className="muted small">No runs in this window.</p> : <Waiting error={error} rows={6} cols={5} />}
     </Card>
   );
 }

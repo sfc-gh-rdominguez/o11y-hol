@@ -1,9 +1,12 @@
 """Background producer: synthetic runs streamed continuously (section 6.1).
 
-    uv run python -m lab.producer --rate 20
+    uv run python -m lab.producer --rate 0.65
 
 Streams REFUND_OUTCOMES, REFUND_EVENTS, REFUND_LEDGER and SYNTHETIC_CALLS,
-tagged ORIGIN = 'producer', at about --rate runs per second until stopped
+tagged ORIGIN = 'producer', at about --rate runs per second until stopped.
+The default, 0.65, is the history's own rate (5M runs over 90 days), so today
+looks like every other day instead of a spike, and the queue grows by about a
+case every 12 seconds: live, but not noise
 (SIGTERM or Ctrl-C). Runs in Docker via `just producer-up`; `just stop` ends it.
 """
 from __future__ import annotations
@@ -24,7 +27,8 @@ TABLES = ["REFUND_OUTCOMES", "REFUND_EVENTS", "REFUND_LEDGER", "SYNTHETIC_CALLS"
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--rate", type=float, default=20, help="runs per second")
+    # The history's rate: 5,000,000 runs / 90 days / 86,400 s ≈ 0.64 runs/s
+    p.add_argument("--rate", type=float, default=0.65, help="runs per second")
     a = p.parse_args()
 
     store = SnowflakeStore(connect())

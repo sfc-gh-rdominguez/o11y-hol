@@ -157,7 +157,8 @@ def build(variant: Variant, store: Store, model: Model):
         amount = tool_amount(variant, s["facts"])
         status = refund_tool(store, s["run_id"], s["facts"], amount)
         return {"tool_status": status, "tool_amount_cents": amount,
-                "events": [event("refund_tool", status=status, amount_cents=amount)]}
+                "events": [event("refund_tool", status=status, amount_cents=amount,
+                                 requested_cents=s["facts"]["requested_cents"])]}
 
     def respond(s: State) -> State:
         claim = claim_for(variant, s["decision"], s.get("tool_status"))

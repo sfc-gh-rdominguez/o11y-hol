@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.producer
-    command: ["--rate", "${PRODUCER_RATE:-20}"]
+    command: ["--rate", "${PRODUCER_RATE:-0.65}"]
     environment:
       SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
       PAT_FILE: /keys/trace_lab.pat

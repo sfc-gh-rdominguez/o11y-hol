@@ -40,6 +40,54 @@ CREATE TABLE IF NOT EXISTS CASE_DECISIONS (
   DECIDED_AT TIMESTAMP_NTZ NOT NULL
 );
 
+-- Every case, open or decided, with the facts side by side, its one fix, and
+-- a finding: what the agent did wrong, in plain words, from facts a person can
+-- check. SIGNATURE groups cases with the same cause into an issue (016).
+CREATE OR REPLACE VIEW CASE_FACTS
+  COMMENT = 'Per case: facts, owed, fix, finding, issue signature, and its decision once there is one'
+AS
+WITH c AS (
+  SELECT o.RUN_ID, o.ORIGIN, o.VARIANT, o.MODEL, o.AT, o.REQUEST_ID, o.ORDER_ID, o.CLAIM, o.TOOL_STATUS, o.OUTCOME,
+         o.EXPECTED_STATUS, o.PAYMENT_STATUS, o.POLICY_VERSION, f.WINDOW_DAYS, f.AGE_DAYS,
+         o.REQUESTED_CENTS, f.TOTAL_CENTS, f.PRIOR_REFUNDED_CENTS, o.LEDGER_POSTED_CENTS,
+         IFF(o.EXPECTED_STATUS = 'eligible', o.REQUESTED_CENTS, 0) AS OWED_CENTS
+  FROM RUN_OUTCOMES o
+  JOIN REQUEST_FACTS f ON f.REQUEST_ID = o.REQUEST_ID
+  WHERE o.OUTCOME IN ('false_success', 'over_refund', 'wrongful_denial')
+),
+k AS (
+  SELECT c.*,
+         ABS(OWED_CENTS - LEDGER_POSTED_CENTS) AS AT_STAKE_CENTS,
+         CASE SIGN(OWED_CENTS - LEDGER_POSTED_CENTS) WHEN 1 THEN 'refund' WHEN -1 THEN 'reverse' ELSE 'notify' END AS FIX,
+         CASE
+           WHEN OUTCOME = 'over_refund' AND LEDGER_POSTED_CENTS = TOTAL_CENTS AND TOTAL_CENTS <> REQUESTED_CENTS
+             THEN 'posted_order_total'
+           WHEN OUTCOME = 'over_refund' THEN 'overpaid'
+           WHEN OUTCOME = 'wrongful_denial' THEN 'denied_eligible'
+           WHEN CLAIM = 'refunded' AND TOOL_STATUS = 'pending' THEN 'claimed_pending'
+           ELSE 'ledger_short'
+         END AS FINDING_KEY
+  FROM c
+)
+SELECT k.*,
+       CASE k.FINDING_KEY
+         WHEN 'posted_order_total' THEN 'Posted the order total (' || '$' || TO_VARCHAR(k.TOTAL_CENTS / 100, 'FM9,999,990.00')
+           || '), not the amount asked ($' || TO_VARCHAR(k.REQUESTED_CENTS / 100, 'FM9,999,990.00') || ').'
+         WHEN 'overpaid' THEN 'Posted $' || TO_VARCHAR(k.LEDGER_POSTED_CENTS / 100, 'FM9,999,990.00')
+           || ', more than the $' || TO_VARCHAR(k.OWED_CENTS / 100, 'FM9,999,990.00') || ' owed.'
+         WHEN 'denied_eligible' THEN 'Denied a refund the policy allows: requested ' || k.AGE_DAYS || ' days after the order, inside the '
+           || k.WINDOW_DAYS || '-day window, for $' || TO_VARCHAR(k.REQUESTED_CENTS / 100, 'FM9,999,990.00') || ' of the $'
+           || TO_VARCHAR((k.TOTAL_CENTS - k.PRIOR_REFUNDED_CENTS) / 100, 'FM9,999,990.00') || ' still refundable.'
+         WHEN 'claimed_pending' THEN 'Told the customer "refunded" while the refund tool returned pending: the payment is '
+           || k.PAYMENT_STATUS || ', so nothing can be refunded yet.'
+         ELSE 'Told the customer "refunded", but the ledger shows $' || TO_VARCHAR(k.LEDGER_POSTED_CENTS / 100, 'FM9,999,990.00')
+           || ' of the $' || TO_VARCHAR(k.OWED_CENTS / 100, 'FM9,999,990.00') || ' owed.'
+       END AS FINDING,
+       MD5(k.VARIANT || '|' || k.OUTCOME || '|' || k.FIX || '|' || k.FINDING_KEY) AS SIGNATURE,
+       d.ACTION, d.CORRECTION_CENTS, d.NOTE, d.DECIDED_BY, d.DECIDED_AT
+FROM k
+LEFT JOIN CASE_DECISIONS d ON d.RUN_ID = k.RUN_ID;
+
 CREATE OR REPLACE PROCEDURE RESOLVE_CASE(P_RUN_ID STRING, P_ACTION STRING, P_NOTE STRING)
 RETURNS OBJECT
 LANGUAGE SQL
@@ -97,6 +145,7 @@ END;
 $$;
 
 GRANT SELECT ON TABLE CASE_DECISIONS TO ROLE TRACE_LAB_APP_READER_RL;
+GRANT SELECT ON VIEW CASE_FACTS TO ROLE TRACE_LAB_APP_READER_RL;
 GRANT USAGE ON PROCEDURE RESOLVE_CASE(STRING, STRING, STRING) TO ROLE TRACE_LAB_APP_RESOLVER_RL;
 
 SHOW GRANTS TO ROLE TRACE_LAB_APP_RESOLVER_RL;

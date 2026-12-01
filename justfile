@@ -113,8 +113,9 @@ history connection runs="5000000" days="90":
 iwh connection:
   snow sql -c {{connection}} -f data/migrations/010_iwh.sql
 
-# Start the background producer (Docker): just producer-up [runs per second]
-producer-up rate="20":
+# Start the background producer (Docker): just producer-up [runs per second]. The default
+# matches the history's rate (5M runs over 90 days), so today doesn't spike.
+producer-up rate="0.65":
   PRODUCER_RATE={{rate}} docker compose up -d --build producer
 
 # Follow the producer's output
@@ -136,6 +137,7 @@ dts connection:
 app-roles connection:
   snow sql -c {{connection}} -f data/migrations/014_app_roles.sql
   snow sql -c {{connection}} -f data/migrations/015_cases.sql
+  snow sql -c {{connection}} -f data/migrations/016_issues.sql
 
 # Hot-reloading app in Docker: next dev on http://localhost:3000 (Ctrl-C to stop). It signs in as
 # you, through this Snow CLI connection (~/.snowflake mounted read-only), with the resolver role.

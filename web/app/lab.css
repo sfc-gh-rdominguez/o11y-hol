@@ -269,3 +269,87 @@ h2.section { font-size: 15px; margin: 12px 0 0; color: var(--ctp-subtext0); font
   padding: 9px 11px; font: inherit; font-size: 13px; resize: vertical; }
 .resolve textarea:focus { outline: none; border-color: var(--ctp-lavender); }
 .resolve-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+
+/* Issues: the diagnosis, the evidence, the pager */
+h2.issue-title { font-size: 18px; margin: 0; }
+.diagnosis { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.diagnosis .root { margin: 0; font-size: 15px; line-height: 1.5; }
+.diagnosis h4 { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--ctp-subtext0); }
+.diagnosis p { margin: 0; line-height: 1.55; }
+.evidence { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--ctp-subtext0); font-size: 13px; list-style: disc; }
+.dx-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 100%; }
+.dx-row > div { background: var(--ctp-mantle); border-radius: 10px; padding: 12px 14px; }
+.message { font-style: italic; }
+.ph { font-size: 11px; padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--ctp-mauve) 18%, transparent); color: var(--ctp-mauve); font-style: normal; }
+.conf { display: inline-block; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
+  padding: 1px 7px; border-radius: 999px; vertical-align: 2px; }
+.conf.high { background: color-mix(in srgb, var(--ctp-green) 16%, transparent); color: var(--ctp-green); }
+.conf.medium { background: color-mix(in srgb, var(--ctp-yellow) 16%, transparent); color: var(--ctp-yellow); }
+.conf.low { background: color-mix(in srgb, var(--ctp-red) 16%, transparent); color: var(--ctp-red); }
+.small-btn { font-size: 12px; padding: 4px 9px; display: inline-flex; gap: 6px; align-items: center; }
+.finding { margin: 0 0 12px; font-size: 15px; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 16px; margin: 0; }
+.facts div { display: flex; flex-direction: column; gap: 2px; }
+.facts dt { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ctp-subtext0); }
+.facts dd { margin: 0; }
+.pager { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 700px) { .dx-row, .facts { grid-template-columns: 1fr; } }
+
+/* Skeletons: the shape of what's coming, with a slow shimmer */
+.sk { display: inline-block; vertical-align: middle; border-radius: 6px; max-width: 100%;
+  background: linear-gradient(90deg, var(--ctp-surface0) 0%, color-mix(in srgb, var(--ctp-surface1) 70%, var(--ctp-surface0)) 50%, var(--ctp-surface0) 100%);
+  background-size: 200% 100%; animation: sk-shimmer 1.4s ease-in-out infinite; }
+.sk.block { display: block; border-radius: 10px; }
+.sk.sub { display: block; margin-top: 6px; }
+.sk-lines { display: flex; flex-direction: column; gap: 9px; }
+.sk-lines .sk { display: block; }
+.sk-table { width: 100%; }
+.sk-table td { padding: 12px 8px; border-bottom: 1px solid var(--ctp-surface0); }
+.sk-table td.num .sk { margin-left: auto; display: block; }
+@keyframes sk-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+/* The diagnosis lays out left-aligned; its skeleton lines need the full width */
+.diagnosis > .sk-lines, .diagnosis > .sk { align-self: stretch; }
+.diagnosis > .sk { max-width: 86%; }
+
+/* A fix as an icon, tinted by what it does to the money */
+.fix { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; }
+.fix.refund { color: var(--ctp-green); background: color-mix(in srgb, var(--ctp-green) 14%, transparent); }
+.fix.reverse { color: var(--ctp-peach); background: color-mix(in srgb, var(--ctp-peach) 14%, transparent); }
+.fix.notify { color: var(--ctp-blue); background: color-mix(in srgb, var(--ctp-blue) 14%, transparent); }
+.fix.dismiss { color: var(--ctp-subtext0); background: var(--ctp-surface0); }
+.tip-target { display: inline-flex; outline: none; border-radius: 8px; }
+.tip-target:focus-visible { box-shadow: 0 0 0 2px var(--ctp-lavender); }
+.tip { position: fixed; z-index: 60; margin-top: -10px; translate: 0 -100%;
+  display: flex; flex-direction: column; gap: 3px; width: max-content; max-width: 260px; text-align: left;
+  background: var(--ctp-crust); color: var(--ctp-subtext1); border: 1px solid var(--ctp-surface1); border-radius: 9px;
+  padding: 8px 11px; font-size: 12px; line-height: 1.45; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / .35); }
+.tip b { color: var(--ctp-text); font-weight: 600; }
+.variant { color: var(--ctp-subtext1); font-weight: 600; }
+
+/* An issue resolved before that came back */
+.recurring { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; font-size: 12px; color: var(--ctp-yellow); }
+.recurring svg { flex: none; margin-top: 2px; }
+.recurring b { font-weight: 600; }
+.recurring.long { font-size: 13px; padding: 10px 12px; border-radius: 10px;
+  background: color-mix(in srgb, var(--ctp-yellow) 9%, transparent); border: 1px solid color-mix(in srgb, var(--ctp-yellow) 25%, transparent); }
+
+/* The timeline: hover a span for its step; the spans it overlaps stay lit */
+.tl-row { padding: 3px 6px; margin: 0 -6px; border-radius: 6px; outline: none; cursor: default;
+  transition: opacity .15s ease, background-color .15s ease; }
+.tl-row.on { background: var(--ctp-surface0); }
+.tl-row:focus-visible { box-shadow: inset 0 0 0 2px var(--ctp-lavender); }
+.timeline.hovering .tl-row.dim { opacity: .32; }
+.tl-mark { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ctp-yellow); margin-right: 6px; vertical-align: 1px; }
+.tip.tl-card { max-width: 360px; gap: 6px; }
+.tl-src { font-size: 11px; color: var(--ctp-overlay1); margin-top: -3px; }
+.tl-facts { display: flex; flex-direction: column; gap: 3px; padding-top: 6px; border-top: 1px solid var(--ctp-surface0); }
+.tl-facts.trace { color: var(--ctp-overlay1); }
+.tl-fact { display: grid; grid-template-columns: 96px 1fr; gap: 8px; }
+.tl-fact i { font-style: normal; color: var(--ctp-overlay1); }
+.tl-fact.bad > span { color: var(--ctp-red); font-weight: 600; }
+.tl-quote { font-style: italic; color: var(--ctp-subtext0); }
+/* Beside the bar, vertically centered on it: not above, where it would cover other spans */
+.tip.tl-card { margin-top: 0; translate: 0 -50%; }
+.tip.tl-card.left { translate: -100% -50%; }

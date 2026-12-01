@@ -73,3 +73,16 @@ def test_call_rows_join_their_run():
     assert {c["RUN_ID"] for c in calls} == {run_id}
     assert Counter(c["SOURCE"] for c in calls) == {"langgraph": 5, "anthropic_sdk": 2, "gateway": 2}
     assert [e["STEP"] for e in rows["REFUND_EVENTS"]] == ["fetch_facts", "decide", "refund_tool", "respond"]
+
+
+def test_events_carry_the_evidence_a_diagnosis_needs():
+    # swift on a partial request: the tool posts the order total, beside what was asked
+    rows = synthetic_run(random.Random(3), "swift", CASES["eligible"], datetime(2026, 11, 20, 12), "producer")
+    steps = {e["STEP"]: e["PAYLOAD"] for e in rows["REFUND_EVENTS"]}
+    if steps["decide"]["decision"] == "approve":
+        assert "refund window" in steps["decide"]["reason"]
+        tool = steps["refund_tool"]
+        assert tool["requested_cents"] == CASES["eligible"]["requested_cents"]
+        assert tool["amount_cents"] == CASES["eligible"]["total_cents"]
+    else:
+        assert "policy" in steps["decide"]["reason"]

@@ -1,8 +1,8 @@
 /**
  * The app's queries: one SQL file per tile in ../queries (PRD 9.3), run with
- * bind variables only. Reads run on the interactive warehouse. Resolving a case
- * and the Cortex explanation run on the standard one: an interactive warehouse
- * can't run procedures, and AI_COMPLETE can pass its 5-second limit.
+ * bind variables only. Reads run on the interactive warehouse. Resolving and
+ * the Cortex diagnosis run on the standard one: an interactive warehouse can't
+ * run procedures, and AI_COMPLETE can pass its 5-second limit.
  *
  * Every query runs as the person using the app (caller's rights): their grants
  * decide what they see and whether they can resolve, and CURRENT_USER() in
@@ -23,15 +23,18 @@ export type QueryName =
   | 'leaderboard'
   | 'outcome_vs_trace'
   | 'sources'
-  | 'queue'
+  | 'issues'
+  | 'issue_orders'
   | 'queue_stats'
   | 'case'
   | 'case_spans'
   | 'case_business'
+  | 'diagnosis'
+  | 'diagnose'
   | 'exposure'
   | 'me'
   | 'resolve'
-  | 'explain';
+  | 'resolve_issue';
 
 // Fixed windows the rollups are computed for (ROLLUP_* WINDOW_NAME), in minutes
 export const WINDOWS = { '1h': 60, '24h': 1440, '7d': 10080, '90d': 129600 } as const;
@@ -77,6 +80,18 @@ export async function runQuery(
   const numeric = result.columns.filter((c) => NUMERIC.has(c.type.toLowerCase())).map((c) => c.name);
   for (const r of result.rows) for (const k of numeric) if (r[k] != null) r[k] = Number(r[k]);
   return { rows: result.rows, ms: Math.round(performance.now() - started), warehouse, queryId: result.queryId };
+}
+
+/** A procedure's OBJECT or VARIANT result (native format), whichever shape the driver hands back. */
+export function procResult<T>(rows: Row[], column: string): T | undefined {
+  const raw = rows[0]?.[column];
+  return (typeof raw === 'string' ? JSON.parse(raw) : raw) as T | undefined;
+}
+
+/** Whether the person using the app holds the resolver role (me.sql). */
+export async function canResolve(): Promise<boolean> {
+  const { rows } = await runQuery('me', []);
+  return rows[0]?.CAN_RESOLVE === true;
 }
 
 /** A route's error response: Snowflake's message stays in the server log. */

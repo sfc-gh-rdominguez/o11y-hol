@@ -42,6 +42,12 @@ records them as `CURRENT_USER()`.
     container.
 - **Deployed, it's the signed-in viewer** (SAR caller's rights). See Not yet.
 
+## Where you are is in the URL
+
+`?issue=<signature>`, `?page=`, `?case=<run id>` and `?tab=owner` (`usePlace()` in
+`components/lab/shared.tsx`), so Back, refresh and a shared link all land in the same place. Opening an issue or a
+case pushes history, so Back closes it; filters and pages replace.
+
 ## How it's put together
 
 | Where | What |
@@ -49,17 +55,31 @@ records them as `CURRENT_USER()`.
 | `queries/*.sql` | One SQL file per tile, bind variables only. `next.config.mjs` traces them into the standalone build. |
 | `lib/lab-queries.ts` | `runQuery(name, binds, warehouse, format)`: reads a query file, runs it, converts NUMBER columns for display. Server only. |
 | `lib/cases.ts` | What a case is and which actions fit it, shared by routes and UI. No server imports. |
-| `app/api/queue` | Open cases (top 50) and the queue's header stats. `?outcome=` filters. |
+| `app/api/issues` | The queue as issues, and its header stats. |
+| `app/api/issues/[sig]/cases` | One issue's open cases grouped by customer order, 25 orders a page: `?page=`. |
+| `app/api/issues/[sig]/diagnosis` | `GET`: the cached diagnosis, or none. `POST`: ask `DIAGNOSE_ISSUE`; `{ regenerate: true }` asks again. |
+| `app/api/issues/[sig]/resolve` | `POST { action, note }`: `RESOLVE_ISSUE`, every open case up to now. The note's placeholders are filled per case. |
 | `app/api/cases/[id]` | One case: the run, its calls and spans (`GATEWAY_CALLS`, so synthetic runs have them too), its business rows, its decision. |
 | `app/api/cases/[id]/resolve` | `POST { action, note }`: checks the resolver role, then `CALL RESOLVE_CASE`. 400 bad body, 403 no role, 409 not open or doesn't fit. |
-| `app/api/cases/[id]/explain` | `POST`: Cortex `AI_COMPLETE` over the run's evidence, labeled as hypotheses. |
 | `app/api/exposure` | Money at stake per day and failure type. `?days=7d\|30d\|90d` |
 | `app/api/leaderboard`, `outcomes`, `sources` | The agent-version tables, from the rollups. `?window=` and `?scope=agent\|all` |
 | `app/api/me` | Who's using the app (the caller), and whether they can resolve. |
 | `components/lab/Lab.tsx` | The shell: two tabs, the case overlay, the toast, the tour. |
-| `components/lab/Queue.tsx`, `CaseView.tsx`, `OwnerTab.tsx` | The screens. |
+| `components/lab/Queue.tsx`, `CaseView.tsx`, `OwnerTab.tsx` | The screens: issues and their paged cases, one case, the owner's tab. |
+| `components/lab/Diagnosis.tsx` | An issue's diagnosis, shared by the issue view and the case (one query per issue). |
+| `components/lab/Timeline.tsx` | A case's spans as one timeline, with each step's business rows folded in: hover a span for what happened at that step; the spans it overlaps stay lit. |
 | `components/lab/motion.ts`, `ui.tsx`, `Tour.tsx` | Copied verbatim from the other labs (plus `"use client"`). Don't edit them here. |
 | `app/lab.css` | Catppuccin Mocha styles, beside the template's Tailwind. |
+
+### Issues and diagnoses
+
+`CASE_FACTS.SIGNATURE` hashes an issue's variant, outcome, fix and finding.
+- `DIAGNOSE_ISSUE` (016) prompts Cortex with the computed finding, three sample cases (real runs first) with their step
+  events, and the policy. It asks for a `TYPE OBJECT(root_cause, evidence, agent_fix, customer_message, confidence)`
+  response and caches the answer by signature and prompt version. Bump `version` in the procedure and in
+  `issues.sql`/`diagnosis.sql` when the prompt changes.
+- The customer message uses `{order_id}`, `{requested}`, `{correction}` and `{final}`. `lib/cases.ts` `fillMessage()`
+  fills them for one case, and `RESOLVE_ISSUE` fills them per case in SQL.
 
 ### Resolving a case
 
@@ -76,7 +96,8 @@ The app never decides an amount. `RESOLVE_CASE` (`../data/migrations/015_cases.s
 4. It posts refunds and reversals to `REFUND_LEDGER` with `ORIGIN = 'correction'`, and records the decision in
    `CASE_DECISIONS` with `CURRENT_USER()`: the person using the app, since the call runs in their session.
 
-`queue.sql` and `case.sql` compute the same `FIX`, so the UI only offers what the procedure accepts. `RUN_OUTCOMES`
+`CASE_FACTS` (015) computes `FIX` once, for the queries and the procedures alike, so the UI only offers what the
+procedures accept. `RUN_OUTCOMES`
 excludes corrections, so a resolved case keeps the agent's original outcome. Only `TRACE_LAB_APP_RESOLVER_RL` has
 USAGE on the procedure.
 
