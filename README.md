@@ -19,6 +19,14 @@ Or step by step: `just` lists every recipe.
 | Step | Run this step | Check |
 | :---- | :---- | :---- |
 | 1 Foundation | `just setup <connection>` | `just check <connection> 01_foundation`, `just check <connection> 01_models` |
+| 2 Gateway spike | `just gateway-snapshot <connection>`, `just service-user <connection>`, `just pat <connection>`, `just gateway-config <connection>`, `just spike <connection>` | `just check <connection> 02_gateway_span -D run_id=<RUN_ID>` |
+
+`just gateway-config` changes the **account-wide** gateway spec: it adds `enable_client_telemetry: true`, so spans your
+own code exports land beside the gateway's. `just gateway-snapshot` records the spec first, and `just gateway-restore`
+(or `just teardown`) puts it back, checking the hash. Payload capture stays off.
+
+The service user's network policy allows only the address you ran `just service-user` from. If your IP changes, rerun
+it, then `just pat`.
 
 ## Status
 

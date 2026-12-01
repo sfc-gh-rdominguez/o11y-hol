@@ -1,7 +1,37 @@
--- Remove every lab object. Later phases add the interactive warehouse, the PAT
--- user and its network policy here; the gateway spec is restored by
--- `just gateway-restore`.
+-- Remove every lab object. The gateway spec goes back first, while the
+-- snapshot still exists; if the restore can't match the snapshot, the error
+-- stops here and nothing is dropped.
 USE ROLE ACCOUNTADMIN;
+EXECUTE IMMEDIATE $$
+DECLARE
+  snap BOOLEAN DEFAULT FALSE;
+  result STRING;
+BEGIN
+  SELECT COUNT(*) > 0 INTO :snap FROM REFUND_TRACE_LAB.INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = 'ADMIN' AND TABLE_NAME = 'GATEWAY_SPEC_SNAPSHOT';
+  IF (NOT :snap) THEN
+    RETURN 'no gateway snapshot: spec was never changed by the lab';
+  END IF;
+  CALL REFUND_TRACE_LAB.ADMIN.RESTORE_GATEWAY_SPEC() INTO :result;
+  IF (NOT STARTSWITH(:result, 'RESTORED')) THEN
+    RAISE STATEMENT_ERROR;
+  END IF;
+  RETURN :result;
+EXCEPTION
+  WHEN STATEMENT_ERROR THEN
+    RAISE;
+  WHEN OTHER THEN
+    RETURN 'no lab database: nothing to restore';
+END;
+$$;
+
+-- Dropping the user revokes its PAT
+ALTER USER IF EXISTS TRACE_LAB_SVC UNSET NETWORK_POLICY;
+DROP USER IF EXISTS TRACE_LAB_SVC;
+DROP NETWORK POLICY IF EXISTS TRACE_LAB_SVC_POLICY;
 DROP DATABASE IF EXISTS REFUND_TRACE_LAB;
 DROP WAREHOUSE IF EXISTS TRACE_LAB_WH;
+DROP ROLE IF EXISTS TRACE_LAB_APP_RL;
 DROP ROLE IF EXISTS TRACE_LAB_RL;
+
+DESCRIBE AI GATEWAY SNOWFLAKE;

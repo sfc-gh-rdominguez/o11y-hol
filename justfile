@@ -14,19 +14,55 @@ doctor connection:
 up connection:
   bash scripts/up.sh {{connection}}
 
-# Run any check file: just check <connection> 01_foundation
-check connection name:
-  snow sql -c {{connection}} -f data/checks/{{name}}.sql
+# Run any check file: just check <connection> 01_foundation [-D key=value]
+check connection name *args:
+  snow sql -c {{connection}} -f data/checks/{{name}}.sql {{args}}
 
 # Lab role, database, schema, and the refresh warehouse
 setup connection:
   snow sql -c {{connection}} -f data/migrations/001_init.sql
 
+# Snapshot the account's gateway spec (first run only) and create the restore procedure
+gateway-snapshot connection:
+  snow sql -c {{connection}} -f data/migrations/002_gateway_snapshot.sql
+
+# Service user + app role for gateway calls, under a network policy for this machine's IP
+service-user connection:
+  snow sql -c {{connection}} -f data/migrations/003_service_user.sql
+
+# Mint the service user's PAT, restricted to TRACE_LAB_APP_RL, into keys/ (gitignored)
+pat connection:
+  mkdir -p keys
+  -@snow sql -c {{connection}} --role ACCOUNTADMIN -q "ALTER USER TRACE_LAB_SVC REMOVE PROGRAMMATIC ACCESS TOKEN TRACE_LAB" >/dev/null 2>&1
+  @umask 077; snow sql -c {{connection}} --role ACCOUNTADMIN --format json -q "ALTER USER TRACE_LAB_SVC ADD PROGRAMMATIC ACCESS TOKEN TRACE_LAB ROLE_RESTRICTION = 'TRACE_LAB_APP_RL' DAYS_TO_EXPIRY = 7 COMMENT = 'Agent Traces lab'" | jq -er '.[0].token_secret' > keys/trace_lab.pat
+  @echo "✓ keys/trace_lab.pat (expires in 7 days; rerun to rotate)"
+
+# Turn on client telemetry: the snapshot spec plus enable_client_telemetry
+gateway-config connection:
+  snow sql -c {{connection}} -f data/migrations/004_gateway_config.sql
+
+# Put the account's gateway spec back as it was before the lab, hash-checked
+gateway-restore connection:
+  snow sql -c {{connection}} --role ACCOUNTADMIN -q "CALL REFUND_TRACE_LAB.ADMIN.RESTORE_GATEWAY_SPEC()"
+
+# The gateway's base URL, as the account reports it
+gateway-url connection:
+  @snow sql -c {{connection}} --role ACCOUNTADMIN --format json -q "SHOW AI GATEWAYS" | jq -r '.[0].base_url'
+
+# One client span and one model call through the gateway; prints the RUN_ID
+spike connection:
+  @GATEWAY_URL="$(just gateway-url {{connection}})" uv run --quiet scripts/spike.py
+
 # Pause for the day: suspend the lab warehouses
 stop connection:
   -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_WH SUSPEND"
 
-# Remove everything: every Snowflake object the lab created
-[confirm("Drop REFUND_TRACE_LAB, TRACE_LAB_WH and TRACE_LAB_RL? [y/N]")]
+# Remove everything: restore the gateway spec, then every Snowflake object the lab created
+[confirm("Restore the gateway spec, then drop REFUND_TRACE_LAB, TRACE_LAB_WH, TRACE_LAB_SVC, its network policy and the TRACE_LAB roles? [y/N]")]
 teardown connection:
   snow sql -c {{connection}} -f data/teardown/teardown.sql
+
+# Delete generated local files: the PAT (keeps .env)
+[confirm("Delete keys/? [y/N]")]
+clean-local:
+  rm -rf keys
