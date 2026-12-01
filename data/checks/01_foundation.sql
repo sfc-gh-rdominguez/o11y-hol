@@ -1,0 +1,13 @@
+-- Phase 1: every foundation object exists and the lab role owns it.
+-- Fails (division by zero) if anything is missing.
+USE ROLE TRACE_LAB_RL;
+USE WAREHOUSE TRACE_LAB_WH;
+
+SELECT IFF(COUNT(*) = 1, '✓ schema REFUND_TRACE_LAB.OUTCOMES', TO_VARCHAR(1/0)) AS check_schema
+FROM REFUND_TRACE_LAB.INFORMATION_SCHEMA.SCHEMATA
+WHERE SCHEMA_NAME = 'OUTCOMES' AND SCHEMA_OWNER = 'TRACE_LAB_RL';
+
+SHOW WAREHOUSES LIKE 'TRACE_LAB_WH';
+SELECT IFF(COUNT(*) = 1, '✓ warehouse TRACE_LAB_WH', TO_VARCHAR(1/0)) AS check_warehouse
+FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))
+WHERE "owner" = 'TRACE_LAB_RL';
