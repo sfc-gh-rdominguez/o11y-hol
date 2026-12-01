@@ -1,4 +1,5 @@
 set dotenv-load := true
+set shell := ["bash", "-cu"]
 
 # List recipes
 default:
@@ -15,8 +16,9 @@ up connection:
   bash scripts/up.sh {{connection}}
 
 # Run any check file: just check <connection> 01_foundation [-D key=value]
+[positional-arguments]
 check connection name *args:
-  snow sql -c {{connection}} -f data/checks/{{name}}.sql {{args}}
+  snow sql -c "$1" -f "data/checks/$2.sql" "${@:3}"
 
 # Lab role, database, schema, and the refresh warehouse
 setup connection:
@@ -71,8 +73,12 @@ agents connection:
   snow sql -c {{connection}} -f data/migrations/007_agent_grants.sql
 
 # Run one request through a variant (or all three): just run-one <connection> swift REQ-008
-run-one connection variant="all" request="REQ-008":
-  @GATEWAY_URL="$(just gateway-url {{connection}})" uv run --quiet python -m lab.run --variant {{variant}} --request {{request}}
+run-one connection variant="all" +requests="REQ-008":
+  @GATEWAY_URL="$(just gateway-url {{connection}})" uv run --quiet python -m lab.run --variant {{variant}} --request {{requests}}
+
+# A traced batch for the match rates: three requests (duplicate, pending, partial) on every variant
+telemetry connection:
+  @just run-one {{connection}} all REQ-002 REQ-004 REQ-008
 
 # Pause for the day: suspend the lab warehouses
 stop connection:

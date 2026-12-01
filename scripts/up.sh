@@ -67,12 +67,20 @@ run "agents" just agents "$C"
 run "run-one" just run-one "$C" all REQ-008
 step="agent runs"; wait_for "a run per variant, with gateway spans" 300 just check "$C" 04_agent_runs
 
+# Local time, like REFUND_OUTCOMES.AT, so the check sees only this batch
+since=$(date '+%Y-%m-%d %H:%M:%S')
+run "telemetry" just telemetry "$C"
+step="trace match"; wait_for "every source on the RUN_ID trace and conversation" 300 just check "$C" 05_trace_match -D "since=$since"
+just check "$C" 05_trace_match -D "since=$since" | grep -E '^\| (SOURCE|gateway|langgraph|anthropic_sdk) '
+
 trap - ERR
 cat <<EOF
 
 ✓ Done. Gateway spans and client spans land in AGENT_TRACE_TABLE on $actual,
 the seeded scenario's ground truth checks out (REQUEST_FACTS, RUN_TRUTH),
-and REQ-008 ran end to end on swift, assured and precise.
+REQ-008 ran end to end on swift, assured and precise, and LangGraph, the
+Anthropic SDK and the gateway all trace each run under its RUN_ID
+(rates in OUTCOMES.TRACE_MATCH_RATES).
 The gateway spec now has enable_client_telemetry; teardown restores the snapshot.
 Pause:  just stop $C
 Remove: just teardown $C

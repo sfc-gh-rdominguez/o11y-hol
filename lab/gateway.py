@@ -1,14 +1,14 @@
 """Model calls through Cortex AI Gateway, keyed to the run.
 
-Every call carries the run's trace context and conversation ID, so the
-gateway's span joins the run: trace_id = RUN_ID (32 hex digits) and
+The Anthropic SDK records a span for each call and sends that span's
+traceparent, so the gateway's span shares the run's trace (trace_id = RUN_ID,
+from telemetry.run_root). The conversation-ID header makes the gateway record
 gen_ai.conversation.id = RUN_ID (section 6).
 """
 from __future__ import annotations
 
 import os
 import pathlib
-import secrets
 
 import anthropic
 
@@ -20,9 +20,8 @@ def gateway_url(base: str) -> str:
     return f"{scheme}://{host.replace('_', '-')}/{path}"
 
 
-def run_headers(run_id: str, parent_span_id: str | None = None) -> dict[str, str]:
-    span = parent_span_id or secrets.token_hex(8)
-    return {"traceparent": f"00-{run_id}-{span}-01", "x-snowflake-ai-gateway-conversation-id": run_id}
+def read_pat() -> str:
+    return pathlib.Path(os.environ.get("PAT_FILE", "keys/trace_lab.pat")).read_text().strip()
 
 
 class GatewayModel:
@@ -31,13 +30,16 @@ class GatewayModel:
     def __init__(self, run_id: str, base_url: str | None = None, pat: str | None = None):
         self.run_id = run_id
         self.base = gateway_url(base_url or os.environ["GATEWAY_URL"])
-        token = pat or pathlib.Path(os.environ.get("PAT_FILE", "keys/trace_lab.pat")).read_text().strip()
-        self.client = anthropic.Anthropic(base_url=self.base, auth_token=token, max_retries=2, timeout=180)
+        self.client = anthropic.Anthropic(
+            base_url=self.base, auth_token=pat or read_pat(), max_retries=2, timeout=180,
+            # The global tracer provider; metadata only, no prompt content
+            open_telemetry={"traces": True, "conversation_id": run_id},
+        )
 
     def complete(self, model: str, system: str, prompt: str, max_tokens: int) -> str:
         msg = self.client.messages.create(
             model=model, max_tokens=max_tokens, system=system,
             messages=[{"role": "user", "content": prompt}],
-            extra_headers=run_headers(self.run_id),
+            extra_headers={"x-snowflake-ai-gateway-conversation-id": self.run_id},
         )
         return "".join(b.text for b in msg.content if b.type == "text")
