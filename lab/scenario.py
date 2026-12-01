@@ -134,6 +134,8 @@ def to_sql(reqs: list[Request]) -> str:
            _values(ledger) + ";"] if ledger else []),
         "INSERT INTO SCENARIO_KEY (REQUEST_ID, CATEGORY, EXPECTED_STATUS) VALUES",
         _values([(r.request_id, r.category, r.expected_status) for r in reqs]) + ";",
+        # The rules' verdict on the new facts, for the dynamic tables
+        "INSERT OVERWRITE INTO REQUEST_FACTS SELECT * FROM REQUEST_FACTS_RULES;",
         "COMMIT;",
         "SELECT CATEGORY, COUNT(*) AS REQUESTS FROM SCENARIO_KEY GROUP BY 1 ORDER BY 1;",
     ])

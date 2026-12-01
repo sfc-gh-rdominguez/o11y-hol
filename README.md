@@ -22,8 +22,9 @@ Or step by step: `just` lists every recipe.
 | 2 Gateway spike | `just gateway-snapshot <connection>`, `just service-user <connection>`, `just pat <connection>`, `just gateway-config <connection>`, `just spike <connection>` | `just check <connection> 02_gateway_span -D run_id=<RUN_ID>` |
 | 3 Scenario and data | `just scenario <connection>`, `just seed <connection>` | `just test`, `just check <connection> 03_ground_truth` |
 | 4 Agents | `just agents <connection>`, `just run-one <connection> [variant] [request...]` | `just check <connection> 04_agent_runs` |
-| 5 Telemetry | `just telemetry <connection>` | `just check <connection> 05_trace_match -D "since=<local time before the batch>"` |
-| 6 Business events | `just keypair`, `just set-key <connection>`, `just streaming <connection>`, `just history <connection>`, `just iwh <connection>`, `just producer-up`, `just simulate <connection>` | `just check <connection> 06_event_counts -D "since=<local time before simulate>" -D runs=180 -D history_runs=5000000` |
+| 5 Telemetry | `just telemetry <connection>` | `just check <connection> 05_trace_match -D "since=<UTC time before the batch>"` |
+| 6 Business events | `just keypair`, `just set-key <connection>`, `just streaming <connection>`, `just history <connection>`, `just iwh <connection>`, `just producer-up`, `just simulate <connection>` | `just check <connection> 06_event_counts -D "since=<UTC time before simulate>" -D runs=180 -D history_runs=5000000` |
+| 7 Dynamic tables | `just span-sync <connection>`, `just dts <connection>` | `just check <connection> 07_join_rate` |
 
 `just gateway-config` changes the **account-wide** gateway spec: it adds `enable_client_telemetry: true`, so spans your
 own code exports land beside the gateway's. `just gateway-snapshot` records the spec first, and `just gateway-restore`
@@ -94,7 +95,24 @@ from the gateway. Agent runs and the producer stream through each table's defaul
 `TRACE_LAB_SVC` with a key pair (`just keypair`, `just set-key`); the streaming SDK doesn't take the PAT.
 
 `TRACE_LAB_IWH` is an XSMALL interactive warehouse with a 1-hour minimum auto-suspend; it bills while running.
-`just stop` stops the producer and suspends it.
+
+### Dynamic tables
+
+```
+AGENT_TRACE_TABLE ──task, every minute──> TRACE_SPANS ─┐
+                                      SYNTHETIC_CALLS ─┴─> GATEWAY_CALLS ─┐            incremental
+REFUND_OUTCOMES + REFUND_LEDGER + REQUEST_FACTS ─────────────────────────┴─> RUN_OUTCOMES   incremental
+RUN_OUTCOMES ──> ROLLUP_BY_VARIANT, ROLLUP_BY_VARIANT_SOURCE                                   full
+```
+
+All at a 1-minute target lag. A dynamic table can't read `AGENT_TRACE_TABLE`, so `SYNC_TRACE_SPANS_TASK` copies the
+lab's spans into `TRACE_SPANS` first; a real run's spans reach `RUN_OUTCOMES` in about three minutes. `RUN_OUTCOMES`
+has one row per run: its claim, what the ledger shows, its section 4.3 outcome, and its trace (model calls, steps,
+tokens, latency, an estimated cost from `PRICES`, and which sources saw it). The rollups are per time window (`1h`,
+`24h`, `7d`, `90d`) and scope (`agent` runs alone, or `all`). Timestamps are UTC.
+
+`just stop` stops the producer, suspends the task and the dynamic tables (each wakes `TRACE_LAB_WH` every minute),
+and suspends both warehouses. `just resume` starts them again.
 
 ## Status
 

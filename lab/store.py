@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import os
 import pathlib
-from datetime import datetime
 
 import snowflake.connector
 
-from lab.agents import Facts
+from lab.agents import Facts, utcnow
 
 FACTS_SQL = """
 SELECT r.REQUEST_ID, r.ORDER_ID, r.REQUESTED_AT, r.REQUESTED_CENTS, r.REASON,
@@ -57,7 +56,7 @@ class SnowflakeStore:
             "INSERT INTO REFUND_LEDGER (LEDGER_ID, ORDER_ID, RUN_ID, AMOUNT_CENTS, POSTED_AT) "
             "VALUES (%(id)s, %(order)s, %(run)s, %(amount)s, %(at)s)",
             {"id": f"LED-{run_id}", "order": order_id, "run": run_id, "amount": amount_cents,
-             "at": datetime.now().isoformat(sep=" ", timespec="seconds")})
+             "at": utcnow().isoformat(sep=" ", timespec="seconds")})
 
     def request_ids(self) -> list[str]:
         return [r[0] for r in self.conn.cursor().execute(
@@ -71,4 +70,4 @@ def outcome_row(run_id: str, variant: str, state: dict, origin: str = "agent") -
     return {"RUN_ID": run_id, "VARIANT": variant, "REQUEST_ID": f["request_id"], "ORDER_ID": f["order_id"],
             "CLAIM": state["claim"], "TOOL_STATUS": state.get("tool_status"),
             "REQUESTED_CENTS": f["requested_cents"], "POSTED_CENTS": posted,
-            "AT": datetime.now().isoformat(sep=" ", timespec="milliseconds"), "ORIGIN": origin, "SYNTHETIC": True}
+            "AT": utcnow().isoformat(sep=" ", timespec="milliseconds"), "ORIGIN": origin, "SYNTHETIC": True}

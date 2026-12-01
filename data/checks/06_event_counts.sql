@@ -17,7 +17,7 @@ SELECT VARIANT, OUTCOME, COUNT(*) AS RUNS FROM AGENT_BATCH GROUP BY ALL ORDER BY
 
 -- 2. Every origin, at a glance
 SELECT ORIGIN, COUNT(*) AS RUNS, MIN(AT) AS FIRST_AT, MAX(AT) AS LAST_AT,
-       COUNT_IF(AT >= DATEADD('minute', -2, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ)) AS LAST_2_MIN
+       COUNT_IF(AT >= DATEADD('minute', -2, SYSDATE())) AS LAST_2_MIN
 FROM REFUND_OUTCOMES GROUP BY 1 ORDER BY 1;
 
 SELECT ORIGIN, SOURCE, COUNT(*) AS CALL_ROWS FROM SYNTHETIC_CALLS GROUP BY ALL ORDER BY 1, 2;
@@ -35,7 +35,7 @@ SELECT IFF((SELECT COUNT(*) FROM AGENT_BATCH) = &{runs},
            '✓ every run of every origin has an outcome', TO_VARCHAR(1/0)) AS check_classified;
 
 SELECT IFF((SELECT COUNT(*) FROM REFUND_OUTCOMES WHERE ORIGIN = 'producer'
-             AND AT >= DATEADD('minute', -2, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ)) > 0,
+             AND AT >= DATEADD('minute', -2, SYSDATE())) > 0,
            '✓ the producer is streaming', TO_VARCHAR(1/0)) AS check_producer,
        IFF((SELECT COUNT(*) FROM REFUND_OUTCOMES WHERE ORIGIN = 'history') = &{history_runs}
            AND (SELECT COUNT(*) FROM SYNTHETIC_CALLS WHERE ORIGIN = 'history') >= 8 * &{history_runs},

@@ -115,22 +115,37 @@ iwh connection:
 
 # Start the background producer (Docker): just producer-up [runs per second]
 producer-up rate="20":
-  TZ="$(readlink /etc/localtime | sed 's#.*/zoneinfo/##')" PRODUCER_RATE={{rate}} docker compose up -d --build producer
+  PRODUCER_RATE={{rate}} docker compose up -d --build producer
 
 # Follow the producer's output
 producer-logs:
   docker compose logs -f producer
 
-# Pause for the day: stop the producer, suspend the lab warehouses (the interactive one bills while running)
+# Copy the lab's spans out of AGENT_TRACE_TABLE every minute (a dynamic table can't read it)
+span-sync connection:
+  snow sql -c {{connection}} -f data/migrations/011_span_sync.sql
+
+# Dynamic tables: GATEWAY_CALLS and RUN_OUTCOMES (incremental), then the rollups (full)
+dts connection:
+  snow sql -c {{connection}} -f data/migrations/012_dynamic_tables.sql
+  snow sql -c {{connection}} -f data/migrations/013_rollups.sql
+
+# Pause for the day: stop the producer, the span sync and the dynamic tables, suspend both warehouses
 stop connection:
-  -TZ=UTC docker compose stop producer
+  -docker compose stop producer
+  -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; USE SCHEMA REFUND_TRACE_LAB.OUTCOMES; ALTER TASK SYNC_TRACE_SPANS_TASK SUSPEND; ALTER DYNAMIC TABLE ROLLUP_BY_VARIANT SUSPEND; ALTER DYNAMIC TABLE ROLLUP_BY_VARIANT_SOURCE SUSPEND; ALTER DYNAMIC TABLE RUN_OUTCOMES SUSPEND; ALTER DYNAMIC TABLE GATEWAY_CALLS SUSPEND"
   -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_WH SUSPEND"
   -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_IWH SUSPEND"
+
+# Pick up after `just stop`: the span sync, the dynamic tables and the producer
+resume connection:
+  snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; USE SCHEMA REFUND_TRACE_LAB.OUTCOMES; ALTER DYNAMIC TABLE GATEWAY_CALLS RESUME; ALTER DYNAMIC TABLE RUN_OUTCOMES RESUME; ALTER DYNAMIC TABLE ROLLUP_BY_VARIANT RESUME; ALTER DYNAMIC TABLE ROLLUP_BY_VARIANT_SOURCE RESUME; ALTER TASK SYNC_TRACE_SPANS_TASK RESUME"
+  just producer-up
 
 # Remove everything: the producer, then the gateway spec restored, then every Snowflake object the lab created
 [confirm("Stop the producer, restore the gateway spec, then drop REFUND_TRACE_LAB, TRACE_LAB_WH, TRACE_LAB_IWH, TRACE_LAB_SVC, its network policy and the TRACE_LAB roles? [y/N]")]
 teardown connection:
-  -TZ=UTC docker compose down --rmi local --remove-orphans
+  -docker compose down --rmi local --remove-orphans
   snow sql -c {{connection}} -f data/teardown/teardown.sql
 
 # Delete generated local files: the PAT and the key pair (keeps .env)

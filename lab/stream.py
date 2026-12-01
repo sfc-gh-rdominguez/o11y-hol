@@ -50,6 +50,13 @@ class Streams:
             tok = str(self._offsets[table])
             self._channels[table].append_rows(rows, tok, tok)
 
+    def wait_committed(self, table: str, timeout_seconds: int = 120) -> None:
+        """Block until everything appended to `table` so far is committed."""
+        last = self._offsets[table]
+        if last:
+            self._channels[table].wait_for_commit(lambda tok: tok is not None and int(tok) >= last,
+                                                  timeout_seconds=timeout_seconds)
+
     def status(self) -> dict[str, dict]:
         out = {}
         for t, ch in self._channels.items():

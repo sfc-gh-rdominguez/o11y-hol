@@ -17,7 +17,7 @@ import json
 import operator
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Literal, Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -126,8 +126,13 @@ def claim_for(variant: Variant, decision: str, tool_status: str | None) -> Claim
     return "refunded"  # assured: an attempt counts as success
 
 
+def utcnow() -> datetime:
+    """Every lab timestamp is UTC, like the gateway's spans (TIMESTAMP_NTZ columns)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def event(step: str, **payload) -> dict:
-    return {"STEP": step, "AT": datetime.now().isoformat(sep=" ", timespec="milliseconds"), "PAYLOAD": payload}
+    return {"STEP": step, "AT": utcnow().isoformat(sep=" ", timespec="milliseconds"), "PAYLOAD": payload}
 
 
 def build(variant: Variant, store: Store, model: Model):

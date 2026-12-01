@@ -13,9 +13,8 @@ import random
 import signal
 import sys
 import time
-from datetime import datetime
 
-from lab.agents import VARIANTS
+from lab.agents import VARIANTS, utcnow
 from lab.simulate import synthetic_run
 from lab.store import SnowflakeStore, connect
 from lab.stream import Streams
@@ -51,12 +50,17 @@ def main() -> None:
         tick = now
         batch = {t: [] for t in TABLES}
         for _ in range(int(owed)):
-            rows = synthetic_run(rng, rng.choice(list(VARIANTS)), rng.choice(facts), datetime.now(), "producer")
+            rows = synthetic_run(rng, rng.choice(list(VARIANTS)), rng.choice(facts), utcnow(), "producer")
             for t in TABLES:
                 batch[t].extend(rows[t])
         owed -= int(owed)
-        for t in TABLES:
+        # The money first: an outcome must never land before its ledger row, or
+        # RUN_OUTCOMES briefly sees "refunded, nothing posted" (false_success)
+        for t in ("REFUND_LEDGER", "SYNTHETIC_CALLS", "REFUND_EVENTS"):
             streams.append(t, batch[t])
+        if batch["REFUND_LEDGER"]:
+            streams.wait_committed("REFUND_LEDGER")
+        streams.append("REFUND_OUTCOMES", batch["REFUND_OUTCOMES"])
         total += len(batch["REFUND_OUTCOMES"])
         if total and total % 1000 < len(batch["REFUND_OUTCOMES"]):
             print(f"producer: {total} runs streamed", flush=True)

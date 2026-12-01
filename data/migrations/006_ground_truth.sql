@@ -4,8 +4,8 @@ USE ROLE TRACE_LAB_RL;
 USE SCHEMA REFUND_TRACE_LAB.OUTCOMES;
 
 -- What the business rules say about each request, at the moment it was made
-CREATE OR REPLACE VIEW REQUEST_FACTS
-  COMMENT = 'Per request: the policy in force, the payment, earlier refunds, and the status the rules expect'
+CREATE OR REPLACE VIEW REQUEST_FACTS_RULES
+  COMMENT = 'The rules, in SQL: per request, the policy in force, the payment, earlier refunds, the expected status'
 AS
 WITH prior AS (
   SELECT r.REQUEST_ID, COALESCE(SUM(l.AMOUNT_CENTS), 0) AS PRIOR_REFUNDED_CENTS
@@ -33,6 +33,23 @@ JOIN POLICY_VERSIONS pv
   ON pv.EFFECTIVE_FROM <= r.REQUESTED_AT::DATE
  AND (pv.EFFECTIVE_TO IS NULL OR r.REQUESTED_AT::DATE < pv.EFFECTIVE_TO)
 JOIN prior pr ON pr.REQUEST_ID = r.REQUEST_ID;
+
+-- The same, as a table. The facts change only when `just seed` runs (it
+-- refreshes this), and the dynamic tables need plain equality joins to refresh
+-- incrementally, which the rules' range and outer joins aren't (phase 7).
+-- Before phase 7, REQUEST_FACTS was the view itself.
+EXECUTE IMMEDIATE $$
+BEGIN
+  IF (EXISTS (SELECT 1 FROM REFUND_TRACE_LAB.INFORMATION_SCHEMA.VIEWS
+              WHERE TABLE_SCHEMA = 'OUTCOMES' AND TABLE_NAME = 'REQUEST_FACTS')) THEN
+    DROP VIEW REFUND_TRACE_LAB.OUTCOMES.REQUEST_FACTS;
+  END IF;
+  RETURN 'REQUEST_FACTS is a table';
+END;
+$$;
+CREATE TABLE IF NOT EXISTS REQUEST_FACTS CHANGE_TRACKING = TRUE
+  COMMENT = 'Per request: the policy in force, the payment, earlier refunds, and the status the rules expect'
+AS SELECT * FROM REQUEST_FACTS_RULES;
 
 -- Exactly one outcome per run, from the ledger and the facts. The agent's
 -- claim is compared with what actually happened to the money; its own

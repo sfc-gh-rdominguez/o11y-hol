@@ -79,8 +79,8 @@ run "streaming" just streaming "$C"
 run "run-one" just run-one "$C" all REQ-008
 step="agent runs"; wait_for "a run per variant, with gateway spans" 300 just check "$C" 04_agent_runs
 
-# Local time, like REFUND_OUTCOMES.AT, so the check sees only this batch
-since=$(date '+%Y-%m-%d %H:%M:%S')
+# UTC, like every lab timestamp, so the check sees only this batch
+since=$(date -u '+%Y-%m-%d %H:%M:%S')
 run "telemetry" just telemetry "$C"
 step="trace match"; wait_for "every source on the RUN_ID trace and conversation" 300 just check "$C" 05_trace_match -D "since=$since"
 just check "$C" 05_trace_match -D "since=$since" | grep -E '^\| (SOURCE|gateway|langgraph|anthropic_sdk) '
@@ -92,10 +92,16 @@ have=$(sf "SELECT COUNT(*) AS N FROM REFUND_TRACE_LAB.OUTCOMES.REFUND_OUTCOMES W
 if [[ "$have" == "$history_runs" ]]; then echo "· $have history runs already loaded, keeping them"; else run "history" just history "$C" "$history_runs" 90; fi
 run "iwh" just iwh "$C"
 run "producer-up" just producer-up
-since=$(date '+%Y-%m-%d %H:%M:%S')
+since=$(date -u '+%Y-%m-%d %H:%M:%S')
 run "simulate" just simulate "$C"
 step="event counts"; wait_for "180 agent runs streamed, the producer flowing, history at scale" 300 \
   just check "$C" 06_event_counts -D "since=$since" -D runs=180 -D "history_runs=$history_runs"
+
+run "span-sync" just span-sync "$C"
+run "dts" just dts "$C"
+# The first scheduled refreshes, and the simulation's spans through the sync
+step="join rate"; wait_for "traces joined, every dynamic table refreshing inside its lag" 420 just check "$C" 07_join_rate
+just check "$C" 07_join_rate | grep -E '^\| (VARIANT|\(all\)|NAME|GATEWAY_CALLS|RUN_OUTCOMES|ROLLUP_)'
 
 trap - ERR
 cat <<EOF
@@ -104,10 +110,13 @@ cat <<EOF
 the seeded scenario's ground truth checks out (REQUEST_FACTS, RUN_TRUTH),
 REQ-008 ran end to end on swift, assured and precise, LangGraph, the
 Anthropic SDK and the gateway all trace each run under its RUN_ID
-(rates in OUTCOMES.TRACE_MATCH_RATES), and the full simulation streamed
-through Snowpipe Streaming beside $history_runs history runs and the producer.
-The producer keeps streaming, and TRACE_LAB_IWH is created (suspended).
+(rates in OUTCOMES.TRACE_MATCH_RATES), the full simulation streamed
+through Snowpipe Streaming beside $history_runs history runs and the producer,
+and the dynamic tables join traces to outcomes at a 1-minute lag.
+Running: the producer, the span sync task, and four dynamic tables, all on
+TRACE_LAB_WH. TRACE_LAB_IWH is created (suspended).
 The gateway spec now has enable_client_telemetry; teardown restores the snapshot.
-Pause:  just stop $C   (stops the producer, suspends both warehouses)
+Pause:  just stop $C     (producer, task, dynamic tables, both warehouses)
+Resume: just resume $C
 Remove: just teardown $C
 EOF

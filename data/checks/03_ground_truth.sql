@@ -7,14 +7,18 @@ USE SCHEMA REFUND_TRACE_LAB.OUTCOMES;
 -- 1. The rules, from facts alone, reach the status each request was built for
 SELECT k.CATEGORY, f.POLICY_VERSION, f.EXPECTED_STATUS, COUNT(*) AS REQUESTS,
        COUNT_IF(f.EXPECTED_STATUS = k.EXPECTED_STATUS) AS AGREE
-FROM SCENARIO_KEY k JOIN REQUEST_FACTS f USING (REQUEST_ID)
+FROM SCENARIO_KEY k JOIN REQUEST_FACTS_RULES f USING (REQUEST_ID)
 GROUP BY ALL ORDER BY 1, 2;
 
 SELECT IFF(COUNT(*) = 60 AND COUNT_IF(f.EXPECTED_STATUS = k.EXPECTED_STATUS) = 60,
            '✓ rules agree with the scenario on all 60 requests', TO_VARCHAR(1/0)) AS check_rules,
        IFF((SELECT COUNT_IF(NOT SYNTHETIC) FROM ORDERS) + (SELECT COUNT_IF(NOT SYNTHETIC) FROM REFUND_REQUESTS) = 0,
-           '✓ every row is SYNTHETIC', TO_VARCHAR(1/0)) AS check_synthetic
-FROM SCENARIO_KEY k JOIN REQUEST_FACTS f USING (REQUEST_ID);
+           '✓ every row is SYNTHETIC', TO_VARCHAR(1/0)) AS check_synthetic,
+       -- The table the dynamic tables read is the rules' verdict, not a stale copy
+       IFF((SELECT COUNT(*) FROM (SELECT * FROM REQUEST_FACTS MINUS SELECT * FROM REQUEST_FACTS_RULES))
+           + (SELECT COUNT(*) FROM (SELECT * FROM REQUEST_FACTS_RULES MINUS SELECT * FROM REQUEST_FACTS)) = 0,
+           '✓ REQUEST_FACTS matches the rules', TO_VARCHAR(1/0)) AS check_facts_table
+FROM SCENARIO_KEY k JOIN REQUEST_FACTS_RULES f USING (REQUEST_ID);
 
 -- 2. Ten runs written by hand, one claim and one posting each, with the
 -- outcome a person reaches by reading section 4.3. The first request of each

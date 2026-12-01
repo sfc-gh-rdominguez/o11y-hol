@@ -36,7 +36,7 @@ base AS (
          q.REQUEST_ID, q.ORDER_ID, q.REQUESTED_CENTS, q.TOTAL_CENTS, q.PAYMENT_STATUS, q.POLICY_VERSION,
          q.EXPECTED_STATUS,
          DATEADD('millisecond', -UNIFORM(0, &{days} * 86400000, HASH(d.S, 3)),
-                 CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) AS T0,
+                 SYSDATE()) AS T0,
          q.EXPECTED_STATUS IN ('eligible', 'pending')
            AND NOT (q.EXPECTED_STATUS = 'eligible'
                     AND UNIFORM(0::FLOAT, 1::FLOAT, HASH(d.S, 4)) < v.WRONGFUL_DENIAL_RATE) AS APPROVE,
