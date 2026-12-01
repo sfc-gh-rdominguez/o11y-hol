@@ -23,6 +23,7 @@ Or step by step: `just` lists every recipe.
 | 3 Scenario and data | `just scenario <connection>`, `just seed <connection>` | `just test`, `just check <connection> 03_ground_truth` |
 | 4 Agents | `just agents <connection>`, `just run-one <connection> [variant] [request...]` | `just check <connection> 04_agent_runs` |
 | 5 Telemetry | `just telemetry <connection>` | `just check <connection> 05_trace_match -D "since=<local time before the batch>"` |
+| 6 Business events | `just keypair`, `just set-key <connection>`, `just streaming <connection>`, `just history <connection>`, `just iwh <connection>`, `just producer-up`, `just simulate <connection>` | `just check <connection> 06_event_counts -D "since=<local time before simulate>" -D runs=180 -D history_runs=5000000` |
 
 `just gateway-config` changes the **account-wide** gateway spec: it adds `enable_client_telemetry: true`, so spans your
 own code exports land beside the gateway's. `just gateway-snapshot` records the spec first, and `just gateway-restore`
@@ -75,6 +76,25 @@ LangSmith derives its trace ID from the root run's ID, so the graph is invoked w
 span sits under a root context with the same trace ID, and its `traceparent` makes each gateway span its child. The
 `x-snowflake-ai-gateway-conversation-id` header sets the gateway's conversation ID. `just check ... 05_trace_match`
 records each source's trace and conversation-ID match rates in `OUTCOMES.TRACE_MATCH_RATES`.
+
+### Data at scale
+
+180 real runs are too few for an interactive warehouse to matter, so three origins write to the same tables, every
+row tagged `ORIGIN`:
+
+| `ORIGIN` | What | Volume | Traces |
+| :---- | :---- | :---- | :---- |
+| `agent` | The real LangGraph runs (`just simulate`: 60 requests × 3 variants) | ~180 | Real spans in `AGENT_TRACE_TABLE` |
+| `history` | SQL backfill over the last 90 days (`just history`) | 5M runs, ~43M call rows | Synthetic, in `SYNTHETIC_CALLS` |
+| `producer` | A background Snowpipe Streaming client in Docker (`just producer-up`, until `just stop`) | 20 runs/s by default | Synthetic, in `SYNTHETIC_CALLS` |
+
+Synthetic runs reuse the 60 requests, the same variants and flaws, and token and latency figures measured from real
+gateway spans; `RUN_TRUTH` classifies every origin the same way, from the ledger. Nothing in `SYNTHETIC_CALLS` came
+from the gateway. Agent runs and the producer stream through each table's default `<TABLE>-STREAMING` pipe, as
+`TRACE_LAB_SVC` with a key pair (`just keypair`, `just set-key`); the streaming SDK doesn't take the PAT.
+
+`TRACE_LAB_IWH` is an XSMALL interactive warehouse with a 1-hour minimum auto-suspend; it bills while running.
+`just stop` stops the producer and suspends it.
 
 ## Status
 

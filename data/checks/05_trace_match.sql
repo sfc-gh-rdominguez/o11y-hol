@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS TRACE_MATCH_RATES (
 
 CREATE OR REPLACE TEMPORARY TABLE RUNS_SINCE AS
 SELECT RUN_ID FROM REFUND_OUTCOMES
-WHERE AT >= '&{since}' AND VARIANT IN ('swift', 'assured', 'precise');
+WHERE AT >= '&{since}' AND VARIANT IN ('swift', 'assured', 'precise') AND ORIGIN = 'agent';
 
 -- Each source's spans, with the conversation ID where that source keeps it
 CREATE OR REPLACE TEMPORARY TABLE SOURCE_SPANS AS

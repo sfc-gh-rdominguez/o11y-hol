@@ -64,6 +64,18 @@ run "seed" just seed "$C"
 run "check ground truth" just check "$C" 03_ground_truth
 
 run "agents" just agents "$C"
+
+# Runs stream their outcomes and events, which takes a key pair (the SDK takes no PAT)
+step="keypair"
+if [[ -f keys/trace_lab_svc.p8 ]]; then echo "· keys/trace_lab_svc.p8 exists, keeping it"; else run "keypair" just keypair; fi
+run "set-key" just set-key "$C"
+step="fingerprint"
+local_fp=$(just fingerprint)
+remote_fp=$(sf "DESC USER TRACE_LAB_SVC" | jq -r '.[] | select(.property == "RSA_PUBLIC_KEY_FP") | .value')
+[[ "$local_fp" == "$remote_fp" ]] || { echo "✗ TRACE_LAB_SVC key ($remote_fp) doesn't match keys/trace_lab_svc.pub ($local_fp)"; exit 1; }
+echo "✓ TRACE_LAB_SVC has the local public key"
+run "streaming" just streaming "$C"
+
 run "run-one" just run-one "$C" all REQ-008
 step="agent runs"; wait_for "a run per variant, with gateway spans" 300 just check "$C" 04_agent_runs
 
@@ -73,15 +85,29 @@ run "telemetry" just telemetry "$C"
 step="trace match"; wait_for "every source on the RUN_ID trace and conversation" 300 just check "$C" 05_trace_match -D "since=$since"
 just check "$C" 05_trace_match -D "since=$since" | grep -E '^\| (SOURCE|gateway|langgraph|anthropic_sdk) '
 
+# Data at scale (PRD 6.1). History is static; regenerate only if it isn't all there
+history_runs=5000000
+step="history"
+have=$(sf "SELECT COUNT(*) AS N FROM REFUND_TRACE_LAB.OUTCOMES.REFUND_OUTCOMES WHERE ORIGIN = 'history'" | jq -r '.[0].N')
+if [[ "$have" == "$history_runs" ]]; then echo "· $have history runs already loaded, keeping them"; else run "history" just history "$C" "$history_runs" 90; fi
+run "iwh" just iwh "$C"
+run "producer-up" just producer-up
+since=$(date '+%Y-%m-%d %H:%M:%S')
+run "simulate" just simulate "$C"
+step="event counts"; wait_for "180 agent runs streamed, the producer flowing, history at scale" 300 \
+  just check "$C" 06_event_counts -D "since=$since" -D runs=180 -D "history_runs=$history_runs"
+
 trap - ERR
 cat <<EOF
 
 ✓ Done. Gateway spans and client spans land in AGENT_TRACE_TABLE on $actual,
 the seeded scenario's ground truth checks out (REQUEST_FACTS, RUN_TRUTH),
-REQ-008 ran end to end on swift, assured and precise, and LangGraph, the
+REQ-008 ran end to end on swift, assured and precise, LangGraph, the
 Anthropic SDK and the gateway all trace each run under its RUN_ID
-(rates in OUTCOMES.TRACE_MATCH_RATES).
+(rates in OUTCOMES.TRACE_MATCH_RATES), and the full simulation streamed
+through Snowpipe Streaming beside $history_runs history runs and the producer.
+The producer keeps streaming, and TRACE_LAB_IWH is created (suspended).
 The gateway spec now has enable_client_telemetry; teardown restores the snapshot.
-Pause:  just stop $C
+Pause:  just stop $C   (stops the producer, suspends both warehouses)
 Remove: just teardown $C
 EOF

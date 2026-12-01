@@ -10,6 +10,7 @@ dependencies = [
   "opentelemetry-exporter-otlp-proto-http>=1.45",
   "opentelemetry-sdk>=1.45",
   "snowflake-connector-python>=5.2",
+  "snowpipe-streaming>=1.9",
 ]
 
 [dependency-groups]

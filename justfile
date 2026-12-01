@@ -1,4 +1,6 @@
 set dotenv-load := true
+# .env wins over the shell: a SNOWFLAKE_ACCOUNT from elsewhere must never point the lab at another account
+set dotenv-override := true
 set shell := ["bash", "-cu"]
 
 # List recipes
@@ -80,16 +82,58 @@ run-one connection variant="all" +requests="REQ-008":
 telemetry connection:
   @just run-one {{connection}} all REQ-002 REQ-004 REQ-008
 
-# Pause for the day: suspend the lab warehouses
-stop connection:
-  -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_WH SUSPEND"
+# Key pair for Snowpipe Streaming as TRACE_LAB_SVC (keys/ is gitignored; the SDK takes no PAT)
+keypair:
+  mkdir -p keys
+  openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out keys/trace_lab_svc.p8 -nocrypt
+  openssl rsa -in keys/trace_lab_svc.p8 -pubout -out keys/trace_lab_svc.pub
+  chmod 600 keys/trace_lab_svc.p8
 
-# Remove everything: restore the gateway spec, then every Snowflake object the lab created
-[confirm("Restore the gateway spec, then drop REFUND_TRACE_LAB, TRACE_LAB_WH, TRACE_LAB_SVC, its network policy and the TRACE_LAB roles? [y/N]")]
+# Register the public key on TRACE_LAB_SVC
+set-key connection:
+  snow sql -c {{connection}} --role ACCOUNTADMIN -q "ALTER USER TRACE_LAB_SVC SET RSA_PUBLIC_KEY = '$(grep -v -- '-----' keys/trace_lab_svc.pub | tr -d '\n')'"
+
+# SHA256 fingerprint of the local public key, to compare with DESC USER TRACE_LAB_SVC
+fingerprint:
+  @echo "SHA256:$(openssl rsa -pubin -in keys/trace_lab_svc.pub -outform DER 2>/dev/null | openssl dgst -sha256 -binary | openssl enc -base64)"
+
+# Streaming tables (REFUND_EVENTS, SYNTHETIC_CALLS) and what TRACE_LAB_SVC may stream
+streaming connection:
+  snow sql -c {{connection}} -f data/migrations/008_streaming.sql
+
+# The full agent simulation: every seeded request on every variant, streamed (60 x 3)
+simulate connection workers="6":
+  @GATEWAY_URL="$(just gateway-url {{connection}})" uv run --quiet python -m lab.run --all --workers {{workers}}
+
+# Synthetic history at scale: just history <connection> [runs] [days]
+history connection runs="5000000" days="90":
+  snow sql -c {{connection}} -f data/migrations/009_history.sql -D runs={{runs}} -D days={{days}}
+
+# The interactive warehouse, created suspended
+iwh connection:
+  snow sql -c {{connection}} -f data/migrations/010_iwh.sql
+
+# Start the background producer (Docker): just producer-up [runs per second]
+producer-up rate="20":
+  TZ="$(readlink /etc/localtime | sed 's#.*/zoneinfo/##')" PRODUCER_RATE={{rate}} docker compose up -d --build producer
+
+# Follow the producer's output
+producer-logs:
+  docker compose logs -f producer
+
+# Pause for the day: stop the producer, suspend the lab warehouses (the interactive one bills while running)
+stop connection:
+  -TZ=UTC docker compose stop producer
+  -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_WH SUSPEND"
+  -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_IWH SUSPEND"
+
+# Remove everything: the producer, then the gateway spec restored, then every Snowflake object the lab created
+[confirm("Stop the producer, restore the gateway spec, then drop REFUND_TRACE_LAB, TRACE_LAB_WH, TRACE_LAB_IWH, TRACE_LAB_SVC, its network policy and the TRACE_LAB roles? [y/N]")]
 teardown connection:
+  -TZ=UTC docker compose down --rmi local --remove-orphans
   snow sql -c {{connection}} -f data/teardown/teardown.sql
 
-# Delete generated local files: the PAT (keeps .env)
+# Delete generated local files: the PAT and the key pair (keeps .env)
 [confirm("Delete keys/? [y/N]")]
 clean-local:
   rm -rf keys

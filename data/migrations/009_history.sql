@@ -1,0 +1,131 @@
+-- Phase 6: synthetic history at scale (section 6.1). The same variants, flaws
+-- and payment system as lab/simulate.py, over the seeded requests, spread across
+-- the last &{days} days. Replaces any earlier history.
+-- just history <connection> [runs] [days]
+USE ROLE TRACE_LAB_RL;
+USE WAREHOUSE TRACE_LAB_WH;
+USE SCHEMA REFUND_TRACE_LAB.OUTCOMES;
+
+-- A bigger warehouse for the load only; back to XSMALL at the end
+ALTER WAREHOUSE TRACE_LAB_WH SET WAREHOUSE_SIZE = MEDIUM;
+
+DELETE FROM SYNTHETIC_CALLS WHERE ORIGIN = 'history';
+DELETE FROM REFUND_EVENTS WHERE ORIGIN = 'history';
+DELETE FROM REFUND_LEDGER WHERE ORIGIN = 'history';
+DELETE FROM REFUND_OUTCOMES WHERE ORIGIN = 'history';
+
+-- One row per run with every draw it needs. HASH(S, k) gives each column its
+-- own repeatable random stream.
+CREATE OR REPLACE TEMPORARY TABLE HISTORY_RUNS AS
+WITH variants (V, VARIANT, MODEL, POSTS_TOTAL, TRUSTS_TOOL, WRONGFUL_DENIAL_RATE) AS (
+  SELECT * FROM VALUES
+    (0, 'swift',   'claude-haiku-5-5',  TRUE,  TRUE,  0.06),
+    (1, 'assured', 'claude-sonnet-5-5', FALSE, FALSE, 0.02),
+    (2, 'precise', 'claude-sonnet-5-5', FALSE, TRUE,  0.02)
+),
+reqs AS (
+  SELECT ROW_NUMBER() OVER (ORDER BY REQUEST_ID) - 1 AS R, * FROM REQUEST_FACTS
+),
+n AS (SELECT COUNT(*) AS N FROM reqs),
+draws AS (
+  SELECT SEQ8() AS S FROM TABLE(GENERATOR(ROWCOUNT => &{runs}))
+),
+base AS (
+  SELECT d.S, MD5('history-' || d.S) AS RUN_ID,
+         v.VARIANT, v.MODEL, v.POSTS_TOTAL, v.TRUSTS_TOOL,
+         q.REQUEST_ID, q.ORDER_ID, q.REQUESTED_CENTS, q.TOTAL_CENTS, q.PAYMENT_STATUS, q.POLICY_VERSION,
+         q.EXPECTED_STATUS,
+         DATEADD('millisecond', -UNIFORM(0, &{days} * 86400000, HASH(d.S, 3)),
+                 CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) AS T0,
+         q.EXPECTED_STATUS IN ('eligible', 'pending')
+           AND NOT (q.EXPECTED_STATUS = 'eligible'
+                    AND UNIFORM(0::FLOAT, 1::FLOAT, HASH(d.S, 4)) < v.WRONGFUL_DENIAL_RATE) AS APPROVE,
+         UNIFORM(80, 220, HASH(d.S, 5)) AS FETCH_MS,
+         IFF(UNIFORM(0, 999, HASH(d.S, 6)) < 5, 500, 200) AS H1,
+         IFF(UNIFORM(0, 999, HASH(d.S, 7)) < 5, 529, 200) AS H2,
+         IFF(v.MODEL = 'claude-haiku-5-5', NORMAL(760, 210, HASH(d.S, 8)), NORMAL(1100, 170, HASH(d.S, 8))) AS D1,
+         IFF(v.MODEL = 'claude-haiku-5-5', NORMAL(760, 210, HASH(d.S, 9)), NORMAL(1100, 170, HASH(d.S, 9))) AS D2,
+         IFF(v.MODEL = 'claude-haiku-5-5', NORMAL(106, 30, HASH(d.S, 10)), NORMAL(142, 35, HASH(d.S, 10))) AS I1,
+         IFF(v.MODEL = 'claude-haiku-5-5', NORMAL(63, 20, HASH(d.S, 11)), NORMAL(89, 25, HASH(d.S, 11))) AS O1,
+         IFF(v.MODEL = 'claude-haiku-5-5', NORMAL(106, 30, HASH(d.S, 12)), NORMAL(142, 35, HASH(d.S, 12))) AS I2,
+         IFF(v.MODEL = 'claude-haiku-5-5', NORMAL(63, 20, HASH(d.S, 13)), NORMAL(89, 25, HASH(d.S, 13))) AS O2,
+         UNIFORM(25, 70, HASH(d.S, 14)) AS SDK1_EXTRA,
+         UNIFORM(25, 70, HASH(d.S, 15)) AS SDK2_EXTRA,
+         UNIFORM(90, 260, HASH(d.S, 16)) AS TOOL_MS
+  FROM draws d
+  CROSS JOIN n
+  JOIN variants v ON v.V = MOD(ABS(HASH(d.S, 1)), 3)
+  JOIN reqs q ON q.R = MOD(ABS(HASH(d.S, 2)), n.N)
+)
+SELECT S, RUN_ID, VARIANT, MODEL, REQUEST_ID, ORDER_ID, REQUESTED_CENTS, POLICY_VERSION, PAYMENT_STATUS, T0, APPROVE,
+       CASE WHEN NOT APPROVE THEN NULL WHEN PAYMENT_STATUS <> 'settled' THEN 'pending' ELSE 'posted' END AS TOOL_STATUS,
+       IFF(APPROVE, IFF(POSTS_TOTAL, TOTAL_CENTS, REQUESTED_CENTS), 0) AS AMOUNT,
+       CASE WHEN NOT APPROVE THEN 'denied'
+            WHEN NOT TRUSTS_TOOL THEN 'refunded'
+            WHEN PAYMENT_STATUS <> 'settled' THEN 'pending'
+            ELSE 'refunded' END AS CLAIM,
+       FETCH_MS,
+       GREATEST(150, D1::INT) AS GW1_MS, GREATEST(150, D1::INT) + SDK1_EXTRA AS SDK1_MS,
+       GREATEST(150, D2::INT) AS GW2_MS, GREATEST(150, D2::INT) + SDK2_EXTRA AS SDK2_MS,
+       IFF(H1 = 200, GREATEST(20, I1::INT), 0) AS IN1, IFF(H1 = 200, GREATEST(5, O1::INT), 0) AS OUT1,
+       IFF(H2 = 200, GREATEST(20, I2::INT), 0) AS IN2, IFF(H2 = 200, GREATEST(5, O2::INT), 0) AS OUT2,
+       H1, H2, IFF(APPROVE, TOOL_MS, 0) AS TOOL_MS
+FROM base;
+
+-- Step start times, from the durations: fetch, decide, [refund_tool,] respond
+CREATE OR REPLACE TEMPORARY TABLE HISTORY_STEPS AS
+SELECT *,
+       DATEADD('millisecond', FETCH_MS, T0) AS DECIDE_AT,
+       DATEADD('millisecond', FETCH_MS + SDK1_MS + 5, T0) AS TOOL_AT,
+       DATEADD('millisecond', FETCH_MS + SDK1_MS + 5 + TOOL_MS, T0) AS RESPOND_AT,
+       DATEADD('millisecond', FETCH_MS + SDK1_MS + 5 + TOOL_MS + SDK2_MS + 5, T0) AS END_AT,
+       FETCH_MS + SDK1_MS + 5 + TOOL_MS + SDK2_MS + 5 AS TOTAL_MS
+FROM HISTORY_RUNS;
+
+INSERT INTO REFUND_OUTCOMES (RUN_ID, VARIANT, REQUEST_ID, ORDER_ID, CLAIM, TOOL_STATUS, REQUESTED_CENTS, POSTED_CENTS, AT, ORIGIN)
+SELECT RUN_ID, VARIANT, REQUEST_ID, ORDER_ID, CLAIM, TOOL_STATUS, REQUESTED_CENTS,
+       IFF(TOOL_STATUS = 'posted', AMOUNT, 0), END_AT, 'history'
+FROM HISTORY_STEPS;
+
+INSERT INTO REFUND_LEDGER (LEDGER_ID, ORDER_ID, RUN_ID, AMOUNT_CENTS, POSTED_AT, ORIGIN)
+SELECT 'LED-' || RUN_ID, ORDER_ID, RUN_ID, AMOUNT, RESPOND_AT, 'history'
+FROM HISTORY_STEPS WHERE TOOL_STATUS = 'posted';
+
+INSERT INTO REFUND_EVENTS (RUN_ID, STEP, AT, PAYLOAD, ORIGIN)
+SELECT RUN_ID, 'fetch_facts', DECIDE_AT,
+       OBJECT_CONSTRUCT('request_id', REQUEST_ID, 'order_id', ORDER_ID, 'policy_version', POLICY_VERSION,
+                        'payment_status', PAYMENT_STATUS), 'history' FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'decide', TOOL_AT, OBJECT_CONSTRUCT('decision', IFF(APPROVE, 'approve', 'deny')), 'history'
+FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'refund_tool', RESPOND_AT, OBJECT_CONSTRUCT('status', TOOL_STATUS, 'amount_cents', AMOUNT), 'history'
+FROM HISTORY_STEPS WHERE APPROVE
+UNION ALL
+SELECT RUN_ID, 'respond', END_AT, OBJECT_CONSTRUCT('claim', CLAIM), 'history' FROM HISTORY_STEPS;
+
+INSERT INTO SYNTHETIC_CALLS (RUN_ID, SOURCE, SPAN_NAME, MODEL, INPUT_TOKENS, OUTPUT_TOKENS, DURATION_MS, HTTP_STATUS, START_TS, ORIGIN)
+SELECT RUN_ID, 'langgraph', 'refund.' || VARIANT, NULL, NULL, NULL, TOTAL_MS, NULL, T0, 'history' FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'langgraph', 'fetch_facts', NULL, NULL, NULL, FETCH_MS, NULL, T0, 'history' FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'langgraph', 'decide', NULL, NULL, NULL, SDK1_MS + 5, NULL, DECIDE_AT, 'history' FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'langgraph', 'refund_tool', NULL, NULL, NULL, TOOL_MS, NULL, TOOL_AT, 'history' FROM HISTORY_STEPS WHERE APPROVE
+UNION ALL
+SELECT RUN_ID, 'langgraph', 'respond', NULL, NULL, NULL, SDK2_MS + 5, NULL, RESPOND_AT, 'history' FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'anthropic_sdk', 'anthropic.messages.create', MODEL, IN1, OUT1, SDK1_MS, H1, DECIDE_AT, 'history' FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'gateway', 'chat ' || MODEL, MODEL, IN1, OUT1, GW1_MS, H1, DECIDE_AT, 'history' FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'anthropic_sdk', 'anthropic.messages.create', MODEL, IN2, OUT2, SDK2_MS, H2, RESPOND_AT, 'history' FROM HISTORY_STEPS
+UNION ALL
+SELECT RUN_ID, 'gateway', 'chat ' || MODEL, MODEL, IN2, OUT2, GW2_MS, H2, RESPOND_AT, 'history' FROM HISTORY_STEPS;
+
+ALTER WAREHOUSE TRACE_LAB_WH SET WAREHOUSE_SIZE = XSMALL;
+
+SELECT 'REFUND_OUTCOMES' AS TABLE_NAME, COUNT(*) AS HISTORY_ROWS FROM REFUND_OUTCOMES WHERE ORIGIN = 'history'
+UNION ALL SELECT 'REFUND_LEDGER', COUNT(*) FROM REFUND_LEDGER WHERE ORIGIN = 'history'
+UNION ALL SELECT 'REFUND_EVENTS', COUNT(*) FROM REFUND_EVENTS WHERE ORIGIN = 'history'
+UNION ALL SELECT 'SYNTHETIC_CALLS', COUNT(*) FROM SYNTHETIC_CALLS WHERE ORIGIN = 'history';

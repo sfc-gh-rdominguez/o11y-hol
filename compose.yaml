@@ -1,0 +1,15 @@
+services:
+  producer:
+    build:
+      context: .
+      dockerfile: Dockerfile.producer
+    command: ["--rate", "${PRODUCER_RATE:-20}"]
+    environment:
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
+      TZ: ${TZ:?just producer-up sets TZ to the host's zone}
+      PAT_FILE: /keys/trace_lab.pat
+      SVC_KEY_FILE: /keys/trace_lab_svc.p8
+    volumes:
+      - ./keys:/keys:ro
+    restart: unless-stopped
+    stop_grace_period: 90s

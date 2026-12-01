@@ -1,0 +1,71 @@
+"""Background producer: synthetic runs streamed continuously (section 6.1).
+
+    uv run python -m lab.producer --rate 20
+
+Streams REFUND_OUTCOMES, REFUND_EVENTS, REFUND_LEDGER and SYNTHETIC_CALLS,
+tagged ORIGIN = 'producer', at about --rate runs per second until stopped
+(SIGTERM or Ctrl-C). Runs in Docker via `just producer-up`; `just stop` ends it.
+"""
+from __future__ import annotations
+
+import argparse
+import random
+import signal
+import sys
+import time
+from datetime import datetime
+
+from lab.agents import VARIANTS
+from lab.simulate import synthetic_run
+from lab.store import SnowflakeStore, connect
+from lab.stream import Streams
+
+TABLES = ["REFUND_OUTCOMES", "REFUND_EVENTS", "REFUND_LEDGER", "SYNTHETIC_CALLS"]
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--rate", type=float, default=20, help="runs per second")
+    a = p.parse_args()
+
+    store = SnowflakeStore(connect())
+    # Facts without any run's own refunds: what every synthetic run starts from
+    facts = [store.facts(r, run_id="producer") for r in store.request_ids()]
+    store.conn.close()
+    streams = Streams(TABLES, name="producer")
+    rng = random.Random()
+    stopping = False
+
+    def stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    print(f"producer: {a.rate:g} runs/s across {len(facts)} requests; stop with `just stop`", flush=True)
+
+    total, tick, owed = 0, time.monotonic(), 0.0
+    while not stopping:
+        now = time.monotonic()
+        owed += (now - tick) * a.rate
+        tick = now
+        batch = {t: [] for t in TABLES}
+        for _ in range(int(owed)):
+            rows = synthetic_run(rng, rng.choice(list(VARIANTS)), rng.choice(facts), datetime.now(), "producer")
+            for t in TABLES:
+                batch[t].extend(rows[t])
+        owed -= int(owed)
+        for t in TABLES:
+            streams.append(t, batch[t])
+        total += len(batch["REFUND_OUTCOMES"])
+        if total and total % 1000 < len(batch["REFUND_OUTCOMES"]):
+            print(f"producer: {total} runs streamed", flush=True)
+        time.sleep(1)
+
+    streams.close()
+    print(f"producer: stopped after {total} runs", flush=True)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

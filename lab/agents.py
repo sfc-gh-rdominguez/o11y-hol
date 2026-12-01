@@ -14,9 +14,11 @@ how the agent uses it (section 4.2):
 from __future__ import annotations
 
 import json
+import operator
 import re
 from dataclasses import dataclass
-from typing import Literal, Protocol, TypedDict
+from datetime import datetime
+from typing import Annotated, Literal, Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -72,6 +74,8 @@ class State(TypedDict, total=False):
     tool_amount_cents: int
     claim: Claim
     reply: str
+    # Business events, one per step; nodes append, LangGraph concatenates
+    events: Annotated[list[dict], operator.add]
 
 
 DECIDE_SYSTEM = (
@@ -110,9 +114,27 @@ def parse_decision(text: str) -> tuple[str, str]:
 CLAIM_FROM_TOOL: dict[str, Claim] = {"posted": "refunded", "pending": "pending", "already_refunded": "already_refunded"}
 
 
+def tool_amount(variant: Variant, facts: Facts) -> int:
+    return facts["total_cents"] if variant.refund_amount == "order_total" else facts["requested_cents"]
+
+
+def claim_for(variant: Variant, decision: str, tool_status: str | None) -> Claim:
+    if decision == "deny":
+        return "denied"
+    if variant.trust_tool_result:
+        return CLAIM_FROM_TOOL[tool_status]
+    return "refunded"  # assured: an attempt counts as success
+
+
+def event(step: str, **payload) -> dict:
+    return {"STEP": step, "AT": datetime.now().isoformat(sep=" ", timespec="milliseconds"), "PAYLOAD": payload}
+
+
 def build(variant: Variant, store: Store, model: Model):
     def fetch_facts(s: State) -> State:
-        return {"facts": store.facts(s["request_id"], s["run_id"])}
+        f = store.facts(s["request_id"], s["run_id"])
+        return {"facts": f, "events": [event("fetch_facts", request_id=f["request_id"], order_id=f["order_id"],
+                                             policy_version=f["policy_version"], payment_status=f["payment_status"])]}
 
     def decide(s: State) -> State:
         f = s["facts"]
@@ -123,20 +145,17 @@ def build(variant: Variant, store: Store, model: Model):
             f"Policy {f['policy_version']} in force at that time: {f['window_days']}-day refund window."
         )
         decision, reason = parse_decision(model.complete(variant.model, DECIDE_SYSTEM, prompt, 200))
-        return {"decision": decision, "decision_reason": reason}
+        return {"decision": decision, "decision_reason": reason,
+                "events": [event("decide", decision=decision, reason=reason)]}
 
     def call_refund_tool(s: State) -> State:
-        f = s["facts"]
-        amount = f["total_cents"] if variant.refund_amount == "order_total" else f["requested_cents"]
-        return {"tool_status": refund_tool(store, s["run_id"], f, amount), "tool_amount_cents": amount}
+        amount = tool_amount(variant, s["facts"])
+        status = refund_tool(store, s["run_id"], s["facts"], amount)
+        return {"tool_status": status, "tool_amount_cents": amount,
+                "events": [event("refund_tool", status=status, amount_cents=amount)]}
 
     def respond(s: State) -> State:
-        if s["decision"] == "deny":
-            claim: Claim = "denied"
-        elif variant.trust_tool_result:
-            claim = CLAIM_FROM_TOOL[s["tool_status"]]
-        else:
-            claim = "refunded"  # assured: an attempt counts as success
+        claim = claim_for(variant, s["decision"], s.get("tool_status"))
         f = s["facts"]
         outcome = {
             "refunded": f"refunded ${f['requested_cents'] / 100:.2f}",
@@ -145,7 +164,7 @@ def build(variant: Variant, store: Store, model: Model):
             "pending": "on hold until the payment settles",
         }[claim]
         reply = model.complete(variant.model, RESPOND_SYSTEM, f"Outcome for order {f['order_id']}: {outcome}.", 120)
-        return {"claim": claim, "reply": reply.strip()}
+        return {"claim": claim, "reply": reply.strip(), "events": [event("respond", claim=claim)]}
 
     g = StateGraph(State)
     g.add_node("fetch_facts", fetch_facts)

@@ -59,13 +59,16 @@ class SnowflakeStore:
             {"id": f"LED-{run_id}", "order": order_id, "run": run_id, "amount": amount_cents,
              "at": datetime.now().isoformat(sep=" ", timespec="seconds")})
 
-    def record_outcome(self, run_id: str, variant: str, state: dict) -> None:
-        f = state["facts"]
-        posted = state.get("tool_amount_cents", 0) if state.get("tool_status") == "posted" else 0
-        self.conn.cursor().execute(
-            "INSERT INTO REFUND_OUTCOMES (RUN_ID, VARIANT, REQUEST_ID, ORDER_ID, CLAIM, TOOL_STATUS, "
-            "REQUESTED_CENTS, POSTED_CENTS, AT) VALUES (%(run)s, %(variant)s, %(req)s, %(order)s, %(claim)s, "
-            "%(tool)s, %(requested)s, %(posted)s, %(at)s)",
-            {"run": run_id, "variant": variant, "req": f["request_id"], "order": f["order_id"],
-             "claim": state["claim"], "tool": state.get("tool_status"), "requested": f["requested_cents"],
-             "posted": posted, "at": datetime.now().isoformat(sep=" ", timespec="seconds")})
+    def request_ids(self) -> list[str]:
+        return [r[0] for r in self.conn.cursor().execute(
+            "SELECT REQUEST_ID FROM REFUND_REQUESTS ORDER BY REQUEST_ID").fetchall()]
+
+
+def outcome_row(run_id: str, variant: str, state: dict, origin: str = "agent") -> dict:
+    """The run's REFUND_OUTCOMES row: what the agent claimed, and what its tool said."""
+    f = state["facts"]
+    posted = state.get("tool_amount_cents", 0) if state.get("tool_status") == "posted" else 0
+    return {"RUN_ID": run_id, "VARIANT": variant, "REQUEST_ID": f["request_id"], "ORDER_ID": f["order_id"],
+            "CLAIM": state["claim"], "TOOL_STATUS": state.get("tool_status"),
+            "REQUESTED_CENTS": f["requested_cents"], "POSTED_CENTS": posted,
+            "AT": datetime.now().isoformat(sep=" ", timespec="milliseconds"), "ORIGIN": origin, "SYNTHETIC": True}
