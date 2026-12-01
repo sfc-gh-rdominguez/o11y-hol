@@ -56,7 +56,7 @@ class SnowflakeStore:
             "INSERT INTO REFUND_LEDGER (LEDGER_ID, ORDER_ID, RUN_ID, AMOUNT_CENTS, POSTED_AT) "
             "VALUES (%(id)s, %(order)s, %(run)s, %(amount)s, %(at)s)",
             {"id": f"LED-{run_id}", "order": order_id, "run": run_id, "amount": amount_cents,
-             "at": utcnow().isoformat(sep=" ", timespec="seconds")})
+             "at": utcnow().isoformat(sep=" ", timespec="milliseconds")})
 
     def request_ids(self) -> list[str]:
         return [r[0] for r in self.conn.cursor().execute(

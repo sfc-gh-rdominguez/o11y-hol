@@ -25,6 +25,7 @@ Or step by step: `just` lists every recipe.
 | 5 Telemetry | `just telemetry <connection>` | `just check <connection> 05_trace_match -D "since=<UTC time before the batch>"` |
 | 6 Business events | `just keypair`, `just set-key <connection>`, `just streaming <connection>`, `just history <connection>`, `just iwh <connection>`, `just producer-up`, `just simulate <connection>` | `just check <connection> 06_event_counts -D "since=<UTC time before simulate>" -D runs=180 -D history_runs=5000000` |
 | 7 Dynamic tables | `just span-sync <connection>`, `just dts <connection>` | `just check <connection> 07_join_rate` |
+| 9 App, local | `just app-roles <connection>`, `just web-dev <connection>` | `just check <connection> 09_cases`, `just web-test`; http://localhost:3000 |
 
 `just gateway-config` changes the **account-wide** gateway spec: it adds `enable_client_telemetry: true`, so spans your
 own code exports land beside the gateway's. `just gateway-snapshot` records the spec first, and `just gateway-restore`
@@ -113,6 +114,57 @@ tokens, latency, an estimated cost from `PRICES`, and which sources saw it). The
 
 `just stop` stops the producer, suspends the task and the dynamic tables (each wakes `TRACE_LAB_WH` every minute),
 and suspends both warehouses. `just resume` starts them again.
+
+### The app
+
+An internal tool for the team that owns the refund agent, built on Snowflake App Runtime (the SAR Next.js template,
+in `web/`). Two screens, one per person:
+
+- **Cases, for support ops.** Every run from the last 24 hours where what the customer was told and what the ledger
+  shows disagree. Real agent runs come first, then money at stake, then the oldest. Producer runs are labeled
+  synthetic. Open a case to see what the customer heard, what was posted, what the policy owes, the run's calls and
+  spans, and a Cortex explanation, labeled as hypotheses. Then resolve it.
+- **Cost and cause, for the agent's owner.** Money at stake per day by failure type, how much support ops has closed,
+  and the same runs by agent version and by OTel source.
+
+Resolving a case writes to Snowflake through one procedure, `RESOLVE_CASE` (`data/migrations/015_cases.sql`). It
+checks that the case is open and the action fits, then:
+
+- Works out what's owed under the policy: the requested amount when the rules say eligible, nothing otherwise.
+- Posts the difference as a `REFUND_LEDGER` row with `ORIGIN = 'correction'`. A shortfall is a refund and an
+  overpayment is a reversal. When nothing is owed (told "refunded" while the payment is pending), only the customer
+  needs telling, and nothing is posted.
+- Records the decision in `CASE_DECISIONS`, with who decided.
+
+The app never sends an amount. `RUN_OUTCOMES` ignores corrections, so the agent's record stays what the agent did.
+Only `TRACE_LAB_APP_RESOLVER_RL` can call the procedure; without that role the app shows cases but no actions.
+
+The app has no identity of its own. Every query runs as whoever is using it, so their grants decide what they can do
+and `CASE_DECISIONS` records their name:
+
+- **Locally**, that's you, through the Snow CLI connection you pass to `just web-dev`, using the resolver role.
+- **Deployed**, it's the signed-in viewer, through SAR's caller's rights.
+
+Reads run on `TRACE_LAB_IWH`. Resolving and explanations run on `TRACE_LAB_WH`: an interactive warehouse can't run
+procedures, and an explanation can pass its 5-second limit. Every tile is one SQL file in `web/queries/`.
+
+```bash
+just app-roles <connection>       # once, after `dts`: grants you the reader and resolver roles
+just check <connection> 09_cases  # resolves one producer case through RESOLVE_CASE, and refuses a second try
+just web-dev <connection>         # next dev in Docker, hot reload, signed in as you: http://localhost:3000
+just web-test                     # the app's unit tests (Vitest)
+just app-up <connection>          # the standalone build, as SAR runs it: http://localhost:8080
+```
+
+Node and npm run only in Docker. Add a dependency with `just web-add <pkg>`, which updates `web/package-lock.json`.
+The app containers mount `~/.snowflake` read-only. The app uses only the connection you name, never your default one,
+and refuses it if its account isn't the `.env` account. Two limits on that connection:
+
+- It needs a key pair or a PAT. Browser SSO can't open a browser from inside a container.
+- Key paths in it must start with `~/`, because `/Users/...` paths don't exist inside the container.
+
+Motion comes from
+`web/components/lab/motion.ts`, `ui.tsx` and `Tour.tsx`, shared with the other labs.
 
 ## Status
 

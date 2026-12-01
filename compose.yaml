@@ -13,3 +13,44 @@ services:
       - ./keys:/keys:ro
     restart: unless-stopped
     stop_grace_period: 90s
+
+  # The app with hot reload (next dev, http://localhost:3000). Node and npm run
+  # here, never on the host. `just web-dev <connection>`.
+  web-dev:
+    image: node:22-slim
+    profiles: [dev]
+    working_dir: /app
+    command: sh -c "npm ci --no-audit --no-fund && npm run dev -- -H 0.0.0.0 -p 3000"
+    ports: ["3000:3000"]
+    volumes:
+      - ./web:/app
+      # Linux node_modules and the Next cache stay in the container, not in web/
+      - web_node_modules:/app/node_modules
+      - web_next:/app/.next
+      # Your Snow CLI config, read-only: the app signs in as you (lib/snowflake.ts).
+      # Key paths in it must be ~/ relative to work here; /Users/... paths don't exist inside.
+      - ${HOME}/.snowflake:/root/.snowflake:ro
+    environment:
+      SNOWFLAKE_CONNECTION: ${SNOWFLAKE_CONNECTION:-}
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
+      # File events don't cross the macOS bind mount reliably; poll for edits
+      WATCHPACK_POLLING: "true"
+    init: true
+
+  # The app as SAR runs it: built once, one process on :8080. `just app-up <connection>`.
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    profiles: [app]
+    ports: ["8080:8080"]
+    volumes:
+      - ${HOME}/.snowflake:/root/.snowflake:ro
+    environment:
+      SNOWFLAKE_CONNECTION: ${SNOWFLAKE_CONNECTION:-}
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
+    init: true
+
+volumes:
+  web_node_modules:
+  web_next:

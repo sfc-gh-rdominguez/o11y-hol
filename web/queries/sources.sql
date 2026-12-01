@@ -1,0 +1,7 @@
+-- Source comparison (screen 3): the same runs as each OTel source saw them.
+-- Binds: window (1h | 24h | 7d | 90d), scope (agent | all)
+SELECT VARIANT, SOURCE, RUNS, RUNS_SEEN, COVERAGE, SPANS, P50_MS, P95_MS, AVG_TOKENS,
+       BUSINESS_CORRECT_RATE, SELF_REPORTED_SUCCESS_RATE, MISMATCHES
+FROM ROLLUP_BY_VARIANT_SOURCE
+WHERE WINDOW_NAME = ? AND SCOPE = ?
+ORDER BY VARIANT, SOURCE

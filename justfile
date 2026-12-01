@@ -130,6 +130,33 @@ dts connection:
   snow sql -c {{connection}} -f data/migrations/012_dynamic_tables.sql
   snow sql -c {{connection}} -f data/migrations/013_rollups.sql
 
+# The app's roles, granted to you: TRACE_LAB_APP_READER_RL (read the outcomes) and
+# TRACE_LAB_APP_RESOLVER_RL (resolve cases through RESOLVE_CASE). The app has no identity of its
+# own; it runs as whoever uses it. Run after `dts`: recreating a dynamic table drops its grants.
+app-roles connection:
+  snow sql -c {{connection}} -f data/migrations/014_app_roles.sql
+  snow sql -c {{connection}} -f data/migrations/015_cases.sql
+
+# Hot-reloading app in Docker: next dev on http://localhost:3000 (Ctrl-C to stop). It signs in as
+# you, through this Snow CLI connection (~/.snowflake mounted read-only), with the resolver role.
+web-dev connection:
+  SNOWFLAKE_CONNECTION={{connection}} docker compose --profile dev up web-dev
+
+# Add a dependency to the app, inside the container (no Node on the host): just web-add <pkg> [-D]
+web-add +pkgs:
+  docker compose --profile dev run --rm --no-deps web-dev npm install {{pkgs}}
+
+# The app's unit tests (Vitest), inside the container. Installs only when node_modules is
+# empty: it's a volume shared with a running `just web-dev`, and npm ci would pull it from under it.
+web-test:
+  docker compose --profile dev run --rm --no-deps web-dev sh -c "test -d node_modules/.bin || npm ci --no-audit --no-fund >/dev/null; npm test"
+
+# The app as SAR will run it: npm ci, next build, the standalone server on http://localhost:8080,
+# signed in as you through this connection
+app-up connection:
+  SNOWFLAKE_CONNECTION={{connection}} docker compose --profile app up -d --build app
+  @echo "✓ http://localhost:8080"
+
 # Pause for the day: stop the producer, the span sync and the dynamic tables, suspend both warehouses
 stop connection:
   -docker compose stop producer

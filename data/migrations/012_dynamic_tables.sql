@@ -59,8 +59,9 @@ CREATE OR REPLACE DYNAMIC TABLE RUN_OUTCOMES
   COMMENT = 'Per run: claim vs ledger outcome, beside trace aggregates and estimated cost'
 AS
 WITH posted AS (
+  -- What the agent posted; support ops' corrections (015) don't count toward its outcome
   SELECT RUN_ID, SUM(AMOUNT_CENTS) AS LEDGER_POSTED_CENTS
-  FROM REFUND_LEDGER WHERE RUN_ID IS NOT NULL GROUP BY RUN_ID
+  FROM REFUND_LEDGER WHERE RUN_ID IS NOT NULL AND ORIGIN <> 'correction' GROUP BY RUN_ID
 ),
 calls AS (
   SELECT c.CONVERSATION_ID AS RUN_ID,

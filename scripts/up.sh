@@ -103,6 +103,10 @@ run "dts" just dts "$C"
 step="join rate"; wait_for "traces joined, every dynamic table refreshing inside its lag" 420 just check "$C" 07_join_rate
 just check "$C" 07_join_rate | grep -E '^\| (VARIANT|\(all\)|NAME|GATEWAY_CALLS|RUN_OUTCOMES|ROLLUP_)'
 
+# The app's roles, granted to you, after the dynamic tables: recreating them drops their grants
+run "app-roles" just app-roles "$C"
+step="cases"; just check "$C" 09_cases | grep -E '^\| (CHECK_|✓)'
+
 trap - ERR
 cat <<EOF
 
@@ -112,7 +116,9 @@ REQ-008 ran end to end on swift, assured and precise, LangGraph, the
 Anthropic SDK and the gateway all trace each run under its RUN_ID
 (rates in OUTCOMES.TRACE_MATCH_RATES), the full simulation streamed
 through Snowpipe Streaming beside $history_runs history runs and the producer,
-and the dynamic tables join traces to outcomes at a 1-minute lag.
+and the dynamic tables join traces to outcomes at a 1-minute lag. You hold the
+app's reader and resolver roles; the app runs as you, and RESOLVE_CASE records
+who decided (09_cases resolved one). Start the app: just web-dev $C
 Running: the producer, the span sync task, and four dynamic tables, all on
 TRACE_LAB_WH. TRACE_LAB_IWH is created (suspended).
 The gateway spec now has enable_client_telemetry; teardown restores the snapshot.

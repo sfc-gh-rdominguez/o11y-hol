@@ -1,0 +1,11 @@
+-- Leaderboard (screen 1): per variant, what the agent says about itself beside
+-- what happened to the money, with cost and latency.
+-- Binds: window (1h | 24h | 7d | 90d), scope (agent | all)
+SELECT VARIANT, MODEL, RUNS,
+       SELF_REPORTED_SUCCESS_RATE, BUSINESS_CORRECT_RATE,
+       CORRECT_REFUND, CORRECT_DENIAL, PENDING, FALSE_SUCCESS, OVER_REFUND, WRONGFUL_DENIAL, UNCLASSIFIED,
+       OVERPAID_CENTS, P50_RUN_MS, P95_RUN_MS, AVG_TOKENS, AVG_COST_USD, COST_USD,
+       GATEWAY_ERRORS_LOWER_BOUND, TRACED_RATE, LAST_RUN_AT
+FROM ROLLUP_BY_VARIANT
+WHERE WINDOW_NAME = ? AND SCOPE = ?
+ORDER BY VARIANT
