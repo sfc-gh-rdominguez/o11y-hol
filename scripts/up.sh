@@ -47,7 +47,10 @@ run "check models" just check "$C" 01_models
 run "gateway-snapshot" just gateway-snapshot "$C"
 run "service-user" just service-user "$C"
 step="pat"
-if [[ -s keys/trace_lab.pat ]]; then echo "· keys/trace_lab.pat exists, keeping it (just pat $C rotates)"; else run "pat" just pat "$C"; fi
+# Teardown drops the user, which revokes its token, so a local file alone proves nothing
+live_pat=$(snow sql -c "$C" --role ACCOUNTADMIN --format json -q "SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER TRACE_LAB_SVC" \
+  | jq -r '[.[] | select(.name == "TRACE_LAB" and .status == "ACTIVE")] | length')
+if [[ -s keys/trace_lab.pat && "$live_pat" == "1" ]]; then echo "· keys/trace_lab.pat is TRACE_LAB_SVC's active token, keeping it (just pat $C rotates)"; else run "pat" just pat "$C"; fi
 run "gateway-config" just gateway-config "$C"
 
 # Spans arrive within about a minute; wait for both sides of the spike
@@ -55,10 +58,16 @@ step="spike"; echo; echo "▶ $step"
 run_id=$(just spike "$C")
 wait_for "spike spans in AGENT_TRACE_TABLE (run $run_id)" 300 just check "$C" 02_gateway_span -D "run_id=$run_id"
 
+run "test" just test
+run "scenario" just scenario "$C"
+run "seed" just seed "$C"
+run "check ground truth" just check "$C" 03_ground_truth
+
 trap - ERR
 cat <<EOF
 
-✓ Done. Gateway spans and client spans land in AGENT_TRACE_TABLE on $actual.
+✓ Done. Gateway spans and client spans land in AGENT_TRACE_TABLE on $actual,
+and the seeded scenario's ground truth checks out (REQUEST_FACTS, RUN_TRUTH).
 The gateway spec now has enable_client_telemetry; teardown restores the snapshot.
 Pause:  just stop $C
 Remove: just teardown $C

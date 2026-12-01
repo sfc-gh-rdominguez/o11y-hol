@@ -53,6 +53,19 @@ gateway-url connection:
 spike connection:
   @GATEWAY_URL="$(just gateway-url {{connection}})" uv run --quiet scripts/spike.py
 
+# Scenario tables and the ground-truth views (REQUEST_FACTS, RUN_TRUTH)
+scenario connection:
+  snow sql -c {{connection}} -f data/migrations/005_scenario.sql
+  snow sql -c {{connection}} -f data/migrations/006_ground_truth.sql
+
+# Seeded orders, payments, policy versions and 60 refund requests (same seed, same rows)
+seed connection:
+  uv run --quiet python -m lab.scenario | snow sql -c {{connection}} --stdin
+
+# Python unit tests, on 3.11
+test:
+  uv run --python 3.11 pytest -q
+
 # Pause for the day: suspend the lab warehouses
 stop connection:
   -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_WH SUSPEND"

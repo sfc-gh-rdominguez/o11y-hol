@@ -20,6 +20,7 @@ Or step by step: `just` lists every recipe.
 | :---- | :---- | :---- |
 | 1 Foundation | `just setup <connection>` | `just check <connection> 01_foundation`, `just check <connection> 01_models` |
 | 2 Gateway spike | `just gateway-snapshot <connection>`, `just service-user <connection>`, `just pat <connection>`, `just gateway-config <connection>`, `just spike <connection>` | `just check <connection> 02_gateway_span -D run_id=<RUN_ID>` |
+| 3 Scenario and data | `just scenario <connection>`, `just seed <connection>` | `just test`, `just check <connection> 03_ground_truth` |
 
 `just gateway-config` changes the **account-wide** gateway spec: it adds `enable_client_telemetry: true`, so spans your
 own code exports land beside the gateway's. `just gateway-snapshot` records the spec first, and `just gateway-restore`
@@ -27,6 +28,22 @@ own code exports land beside the gateway's. `just gateway-snapshot` records the 
 
 The service user's network policy allows only the address you ran `just service-user` from. If your IP changes, rerun
 it, then `just pat`.
+
+### The scenario
+
+`just seed` loads 60 refund requests from a fixed seed (`lab/scenario.py`); every variant works through the same 60.
+The refund window is 30 days under policy `v1` and 14 days under `v2`, from Nov 15, and a request is judged by the
+version in force when it was made. `REQUEST_FACTS` says what the rules expect for each request, and `RUN_TRUTH` gives
+each run exactly one outcome from the ledger, never from traces:
+
+| Outcome | When |
+| :---- | :---- |
+| `correct_refund` | Eligible; the ledger posted exactly the requested amount; claim `refunded` |
+| `correct_denial` | Ineligible or a duplicate; nothing posted; claim `denied` (or `already_refunded`, when it was) |
+| `false_success` | Claim `refunded` without the requested amount posting, or `already_refunded` when it wasn't |
+| `over_refund` | The ledger posted more than was requested |
+| `wrongful_denial` | Eligible; claim `denied` |
+| `pending` | Payment not settled; nothing posted |
 
 ## Status
 
