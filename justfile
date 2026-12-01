@@ -66,6 +66,14 @@ seed connection:
 test:
   uv run --python 3.11 pytest -q
 
+# What the agents may read and write, as TRACE_LAB_SVC
+agents connection:
+  snow sql -c {{connection}} -f data/migrations/007_agent_grants.sql
+
+# Run one request through a variant (or all three): just run-one <connection> swift REQ-008
+run-one connection variant="all" request="REQ-008":
+  @GATEWAY_URL="$(just gateway-url {{connection}})" uv run --quiet python -m lab.run --variant {{variant}} --request {{request}}
+
 # Pause for the day: suspend the lab warehouses
 stop connection:
   -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_WH SUSPEND"

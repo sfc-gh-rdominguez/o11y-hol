@@ -3,7 +3,11 @@ name = "trace-lab"
 version = "0.1.0"
 description = "Agent Traces to Business Outcomes lab"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+  "anthropic>=2.16",
+  "langgraph>=1.2",
+  "snowflake-connector-python>=5.2",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]

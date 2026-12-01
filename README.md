@@ -21,6 +21,7 @@ Or step by step: `just` lists every recipe.
 | 1 Foundation | `just setup <connection>` | `just check <connection> 01_foundation`, `just check <connection> 01_models` |
 | 2 Gateway spike | `just gateway-snapshot <connection>`, `just service-user <connection>`, `just pat <connection>`, `just gateway-config <connection>`, `just spike <connection>` | `just check <connection> 02_gateway_span -D run_id=<RUN_ID>` |
 | 3 Scenario and data | `just scenario <connection>`, `just seed <connection>` | `just test`, `just check <connection> 03_ground_truth` |
+| 4 Agents | `just agents <connection>`, `just run-one <connection> [variant] [request]` | `just check <connection> 04_agent_runs` |
 
 `just gateway-config` changes the **account-wide** gateway spec: it adds `enable_client_telemetry: true`, so spans your
 own code exports land beside the gateway's. `just gateway-snapshot` records the spec first, and `just gateway-restore`
@@ -44,6 +45,21 @@ each run exactly one outcome from the ledger, never from traces:
 | `over_refund` | The ledger posted more than was requested |
 | `wrongful_denial` | Eligible; claim `denied` |
 | `pending` | Payment not settled; nothing posted |
+
+### The agents
+
+One LangGraph graph, `fetch_facts → decide → refund_tool → respond` (`lab/agents.py`), in three configurations. The
+refund tool stands in for the payment system and is always correct; each variant's flaw is in how it uses it:
+
+| Variant | Model | Planted flaw |
+| :---- | :---- | :---- |
+| `swift` | `claude-haiku-5-5` | Asks the tool for the order total, not the requested amount |
+| `assured` | `claude-sonnet-5-5` | Tells the customer "refunded" after any attempt, without reading the result |
+| `precise` | `claude-sonnet-5-5` | None (control) |
+
+Agents run as `TRACE_LAB_SVC` with its PAT, for SQL and the gateway alike, and read only the business tables. Every
+model call sends `traceparent` with the `RUN_ID` as its trace ID, and the `RUN_ID` as
+`x-snowflake-ai-gateway-conversation-id`, so the gateway's spans join the run.
 
 ## Status
 

@@ -63,11 +63,16 @@ run "scenario" just scenario "$C"
 run "seed" just seed "$C"
 run "check ground truth" just check "$C" 03_ground_truth
 
+run "agents" just agents "$C"
+run "run-one" just run-one "$C" all REQ-008
+step="agent runs"; wait_for "a run per variant, with gateway spans" 300 just check "$C" 04_agent_runs
+
 trap - ERR
 cat <<EOF
 
 ✓ Done. Gateway spans and client spans land in AGENT_TRACE_TABLE on $actual,
-and the seeded scenario's ground truth checks out (REQUEST_FACTS, RUN_TRUTH).
+the seeded scenario's ground truth checks out (REQUEST_FACTS, RUN_TRUTH),
+and REQ-008 ran end to end on swift, assured and precise.
 The gateway spec now has enable_client_telemetry; teardown restores the snapshot.
 Pause:  just stop $C
 Remove: just teardown $C
