@@ -116,12 +116,23 @@ just check <c> 09_cases
 ## Part 9: Deploy the app to Snowflake App Runtime
 
 ```bash
-# TODO: the deploy recipe (not built yet), e.g. just app-deploy <c>
+just app-deploy <c>           # a few minutes: upload, remote build, deploy
+just check <c> 10_app
+just app-url <c>              # the URL again, any time
 ```
 
-TODO: where to find the app's URL, and signing in with your Snowflake
-account. There is no separate app login. The app runs with caller's rights,
-so every query and every resolve runs as you.
+`app-deploy` puts the app in the lab's own schema, `REFUND_TRACE_LAB.APP`, so
+it doesn't depend on any account-level App Runtime setup. It runs as
+`TRACE_LAB_RL`. That role owns the app for good, and only the owner can
+redeploy, so rerun the same command after any change: same service, same URL.
+Before the deploy, it gives `TRACE_LAB_RL` the caller grants the app needs
+(`017_app_deploy.sql`).
+
+Open the URL and sign in with your Snowflake account. There's no separate app
+login. The app runs with caller's rights, so every query runs as you, with
+your roles, and every resolve is recorded under your name. The lab roles reach
+the app as secondary roles. If `app-deploy` warns that yours are off, run the
+`ALTER USER` it prints.
 
 > **Pause.** TODO: walk the issue queue, a case, a diagnosis and a resolve.
 

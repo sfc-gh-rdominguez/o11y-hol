@@ -40,7 +40,7 @@ records them as `CURRENT_USER()`.
     instead of running as the app.
   - The connection needs a key pair or a PAT, with key paths starting with `~/`. Browser SSO can't run in a
     container.
-- **Deployed, it's the signed-in viewer** (SAR caller's rights). See Not yet.
+- **Deployed, it's the signed-in viewer** (SAR caller's rights). See Deploy.
 
 ## Where you are is in the URL
 
@@ -145,18 +145,27 @@ curl -fsS http://localhost:3000/api/queue | head -c 300                      # r
 just check <connection> 09_cases                                             # resolves one case, refuses a repeat
 ```
 
-## Not yet
+## Deploy
 
-Deploying. The code already runs everything as the caller. What a deploy still needs, none of it verified yet:
+```bash
+just app-deploy <connection>   # after app-roles; rerun to redeploy in place
+just check <connection> 10_app
+```
 
-- **Caller grants** on the role that owns the app (`references/permissions.md` in the snowflake-apps skill):
-  - `CALLER USAGE` on `REFUND_TRACE_LAB` and both warehouses;
-  - `INHERITED CALLER USAGE` and `SELECT` on the schema's tables;
-  - something equivalent for the dynamic tables and `RESOLVE_CASE`.
+`app.yml` is the `version: 2` manifest: `REFUND_TRACE_LAB.APP.TRACE_LAB_APP`, with `TRACE_LAB_WH` as the service's
+warehouse, and the build job in the same schema. What makes it work in any account, every time:
 
-  Without them, caller queries fail even when the viewer has access.
+- **The lab owns where it lands.** `TRACE_LAB_RL` owns `REFUND_TRACE_LAB.APP`, so it can create the service, its
+  artifact repository and its code stage there without account-level App Runtime setup. `BIND SERVICE ENDPOINT`
+  goes to `TRACE_LAB_RL` directly, for accounts where `PUBLIC` doesn't have it.
+- **One owner, always.** The role that first deploys an app owns it for good, and only the owner can redeploy.
+  `scripts/app-deploy.sh` always deploys with `--role TRACE_LAB_RL` as the primary role.
+- **Caller grants** on `TRACE_LAB_RL` (`data/migrations/017_app_deploy.sql`): `CALLER USAGE` on the database and
+  schema, `INHERITED CALLER SELECT` on its tables, dynamic tables and views, `INHERITED CALLER USAGE` on its
+  procedures, and `CALLER USAGE, MONITOR, OPERATE` on both warehouses. Without them, caller queries fail even when
+  the viewer has access. The inherited grants cover objects created later, so `just dts` doesn't break the app.
 - **The viewer's roles.** A caller session uses the viewer's default role plus their secondary roles, and that can't
-  be changed afterwards. Reviewers need `TRACE_LAB_APP_RESOLVER_RL` (or the reader role, to view only) granted to
-  them, and secondary roles left on.
-- **The session's database and schema.** The deployed caller session needs the lab's database and schema, as
-  `LAB_CONTEXT` sets locally. Otherwise the queries' unqualified table names won't resolve.
+  be changed afterwards. Viewers need `TRACE_LAB_APP_READER_RL` (or the resolver role) granted to them, with
+  secondary roles on. `app-deploy` warns if yours are off. `USAGE` on the service goes to the reader role.
+- **The session's database and schema.** `LAB_CONTEXT` in `lib/snowflake.ts` is part of the owner's connection
+  options, and the SDK builds caller options from them, so caller sessions resolve the queries' unqualified names.

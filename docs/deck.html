@@ -313,6 +313,11 @@
   .layer.data { background: #E3EBF2; }
   .layer.data .lt { color: var(--ink-2); } .layer.data .lt b { color: var(--ink); }
   .layer.data .items span { background: #fff; color: var(--ink-2); }
+  .track2 .node.done { background: var(--sf-blue); border-color: var(--sf-blue); color: #fff; font-size: 2.4vh; }
+  .slide .track2 .lbl2:has(code) { display: flex; flex-direction: column; align-items: center; }
+  .track2 .lbl2 code { margin-top: auto; position: relative; top: 1.4vh; font-size: 1.4vh; }
+  .lesson { margin-top: 5vh; border-top: 1px dashed #BFCFDD; padding-top: 2.6vh; text-align: center; font-size: 2.3vh; font-weight: 600; color: var(--ink); }
+  .lesson span { color: var(--ink-2); font-weight: 500; }
   .legal { columns: 2; column-gap: 3vw; }
   .legal p { font-size: 1.5vh; line-height: 1.5; color: var(--ink-2); margin-bottom: 1.2vh; break-inside: auto; }
   @media (max-width: 800px) { .vs, .fmap, .two-row, .done { grid-template-columns: minmax(0,1fr); } .legal { columns: 1; } }
@@ -747,24 +752,27 @@ channel.append_rows(rows, tok, tok)</pre></div>
   <section class="slide wt">
     <div class="where"><span>Setup</span><span>Land</span><span>Join</span><span class="on">Act</span></div>
     <div class="eyebrow">Part 9 &middot; Deploy</div>
-    <h2>Deploy with one manifest, and let Snowflake supply the identity</h2>
-    <div class="runbar"><b>You run</b><code>just app-deploy &lt;c&gt;</code></div>
+    <h2>Deploy into the lab&rsquo;s own schema, as the lab&rsquo;s own role</h2>
+    <div class="runbar"><b>You run</b><code>just app-deploy &lt;c&gt;</code><code>just check &lt;c&gt; 10_app</code><code>just app-url &lt;c&gt;</code><span class="wait">A few minutes</span></div>
     <div class="center-v">
       <div class="code2">
-        <div class="card"><h3>web/app.yml</h3><pre class="tight">runtime: node
-install:
-  commands: [[<span class="s">"npm"</span>, <span class="s">"ci"</span>, <span class="s">"--include=dev"</span>]]
-build:
-  commands: [[<span class="s">"npm"</span>, <span class="s">"run"</span>, <span class="s">"build"</span>], ...]
+        <div class="card"><h3>web/app.yml &middot; where it lands</h3><pre class="tight">version: 2
+name: TRACE_LAB_APP
+database: REFUND_TRACE_LAB
+schema: APP                 <span class="c"># owned by TRACE_LAB_RL</span>
+query_warehouse: TRACE_LAB_WH
+build_job_location: REFUND_TRACE_LAB.APP
 run:
   command: [<span class="s">"node"</span>, <span class="s">".next/standalone/server.js"</span>]</pre></div>
-        <div class="card"><h3>web/lib/run-as.ts</h3><pre class="tight"><span class="c">// deployed: run as whoever is signed in</span>
-<span class="k">if</span> (!callersRightsActive())
-  <span class="k">return</span> { ...(<span class="k">await</span> load(snowflake)), identity: <span class="s">'dev'</span> };
-<span class="k">return</span> { ...(<span class="k">await</span> load(<span class="k">await</span> asCaller())),
-         identity: <span class="s">'caller'</span> };</pre></div>
+        <div class="card"><h3>017_app_deploy.sql &middot; what it may do as you</h3><pre class="tight"><span class="k">GRANT CALLER USAGE ON DATABASE</span> REFUND_TRACE_LAB
+  <span class="k">TO ROLE</span> TRACE_LAB_RL;
+<span class="k">GRANT INHERITED CALLER SELECT</span>
+  <span class="k">ON ALL DYNAMIC TABLES IN SCHEMA</span> OUTCOMES
+  <span class="k">TO ROLE</span> TRACE_LAB_RL;
+<span class="k">GRANT CALLER USAGE ON WAREHOUSE</span> TRACE_LAB_IWH
+  <span class="k">TO ROLE</span> TRACE_LAB_RL;</pre></div>
       </div>
-      <div class="callout info"><strong>No app login to build:</strong> people open the app with their Snowflake sign-in, and every query runs with their grants.</div>
+      <div class="callout info"><strong>Rerun any time:</strong> <code>TRACE_LAB_RL</code> owns the app, so it redeploys to the same URL. Sign in with your Snowflake account; every query runs as you, within what the caller grants allow.</div>
     </div>
   </section>
 
@@ -827,7 +835,7 @@ run:
     <div class="center-v">
       <div class="layers">
         <div class="layer you"><div class="lt">You wrote<b>The app</b></div>
-          <div class="items"><span>app.yml</span><span>12 SQL files in web/queries/</span><span>a Next.js UI</span><span>asCaller()</span><span>2 app roles</span></div></div>
+          <div class="items"><span>app.yml</span><span>15 SQL files in web/queries/</span><span>a Next.js UI</span><span>asCaller()</span><span>2 app roles</span><span>caller grants</span></div></div>
         <div class="layer sar"><div class="lt">App Runtime handled<b>Everything around it</b></div>
           <div class="items"><span>Snowflake sign-in</span><span>Caller's rights for every query</span><span>Who did what, via CURRENT_USER()</span><span>Hosting and containers</span><span>Secrets mounting</span></div></div>
         <div class="layer data"><div class="lt">It ran on<b>Your data, in place</b></div>
@@ -836,14 +844,33 @@ run:
     </div>
   </section>
 
-  <!-- 22. NEXT STEPS (dark) -->
+  <!-- RECAP -->
+  <section class="slide">
+    <div class="eyebrow">Recap</div>
+    <h2>You built the whole path from model call to business outcome</h2>
+    <div class="center-v">
+    <div class="track2">
+      <div class="phase" style="grid-column: 2 / 4">Land it</div>
+      <div class="phase" style="grid-column: 4 / 5">Join it</div>
+      <div class="phase" style="grid-column: 5 / 8">Act on it</div>
+      <div class="rail"></div>
+      <div class="end" style="grid-column:1">Model<br>call</div>
+      <div class="node done" style="grid-column:2">&#10003;</div><div class="node done" style="grid-column:3">&#10003;</div><div class="node done" style="grid-column:4">&#10003;</div><div class="node done" style="grid-column:5">&#10003;</div><div class="node done" style="grid-column:6">&#10003;</div><div class="node done" style="grid-column:7">&#10003;</div>
+      <div class="end out" style="grid-column:8">Business<br>outcome</div>
+      <div class="lbl2" style="grid-column:2"><strong>AI Gateway</strong><span>Every model call</span><code>AGENT_TRACE_TABLE</code></div><div class="lbl2" style="grid-column:3"><strong>Snowpipe Streaming v2</strong><span>Every agent step</span><code>REFUND_EVENTS</code></div><div class="lbl2" style="grid-column:4"><strong>Dynamic Tables</strong><span>Traces &times; outcomes</span><code>CASE_FACTS</code></div><div class="lbl2" style="grid-column:5"><strong>Interactive Warehouse</strong><span>The app&rsquo;s reads</span><code>TRACE_LAB_IWH</code></div><div class="lbl2" style="grid-column:6"><strong>AI_COMPLETE</strong><span>A cause and a fix</span><code>DIAGNOSE_ISSUE</code></div><div class="lbl2" style="grid-column:7"><strong>App Runtime</strong><span>Runs as you</span><code>TRACE_LAB_APP</code></div>
+    </div>
+    <p class="lesson">The traces said all three agents were healthy. <span>The ledger showed two of them were costing you money.</span></p>
+    </div>
+  </section>
+
+  <!-- 22. TEAR DOWN (dark) -->
   <section class="slide title-slide">
-    <div class="eyebrow">Your next steps</div>
-    <h1>Put your own agents on this</h1>
-    <ol class="steps" style="max-width:60vw;margin-top:2vh">
-      <li><div><strong>Stop or tear down the lab</strong><span><code>just stop</code> suspends everything; <code>just teardown</code> restores the gateway spec and drops the lab's objects</span></div></li>
-      <li><div><strong>Point your agents at AI Gateway</strong><span>Set a conversation ID on each run</span></div></li>
-      <li><div><strong>Stream your system of record</strong><span>Replace <code>REFUND_LEDGER</code> with the table that holds your ground truth</span></div></li>
+    <div class="eyebrow">Before you go</div>
+    <h1>Tear down the lab</h1>
+    <ol class="steps" style="max-width:64vw;margin-top:2vh">
+      <li><div><strong><code>just teardown &lt;c&gt;</code></strong><span>Stops the producer, restores your account&rsquo;s gateway spec, then drops the app, <code>REFUND_TRACE_LAB</code>, both warehouses, <code>TRACE_LAB_SVC</code> and the <code>TRACE_LAB</code> roles. It asks before it runs.</span></div></li>
+      <li><div><strong><code>just clean-local</code></strong><span>Deletes the PAT and key pair in <code>keys/</code>. Keeps your <code>.env</code>.</span></div></li>
+      <li><div><strong>Not done yet? <code>just stop &lt;c&gt;</code></strong><span>Suspends the producer, task, dynamic tables, warehouses and app; <code>just resume &lt;c&gt;</code> picks up where you left off.</span></div></li>
     </ol>
   </section>
 

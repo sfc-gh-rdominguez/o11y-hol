@@ -1,4 +1,31 @@
 # created-by: snowflake-apps-create; template=nextjs-template; skill-version=1.0.0
+# The deployment manifest (version 2): where the app deploys, and how the
+# remote builder installs, builds and runs it. `just app-deploy <connection>`
+# deploys it as TRACE_LAB_RL, which owns the schema below
+# (data/migrations/017_app_deploy.sql). No account-level App Runtime setup is
+# needed, and teardown removes it with the database.
+version: 2
+name: TRACE_LAB_APP
+database: REFUND_TRACE_LAB
+schema: APP
+# The app names a warehouse on every query (lib/lab-queries.ts); this one is
+# the service's default
+query_warehouse: TRACE_LAB_WH
+# Build in the lab's schema, not each person's personal database
+build_job_location: REFUND_TRACE_LAB.APP
+
+label: "Refund agent: cases and cost"
+description: "Agent traces joined to the refund ledger: resolve what the agents got wrong, and see what it cost."
+icon: "public/icon.svg"
+
+ignore:
+  - node_modules
+  - .next
+  - __tests__
+  - snowflake.log
+  - tsconfig.tsbuildinfo
+  - .env*
+
 runtime: node
 
 install:
@@ -16,33 +43,3 @@ build:
 
 run:
   command: ["node", ".next/standalone/server.js"]
-
-# Display metadata. Replace all three for the app you build. In an app.yml with
-# `version: 2`, these become top-level `label`, `description` and `icon` keys
-# instead (see the skill's references/manifests.md).
-profile:
-  label: "My Snowflake App"
-  description: "A Next.js app running on Snowflake App Runtime."
-  icon: "public/icon.svg"
-
-# No `version:` key here means this is the build-only manifest: the phases above are
-# the build/run config, and `snowflake.yml` says where the app is deployed. If
-# `snow app setup` generated an `app.yml` with `version: 2` instead, that one file
-# carries both — keep the phases above and add the generated deployment keys to it,
-# leaving a single `app.yml`. See the skill's references/manifests.md.
-
-# Secrets read via snowflake.secrets (lib/snowflake.ts) must be declared here so
-# the SPCS runtime mounts them under /secrets/<name>/. Map a logical `name` to an
-# existing Snowflake SECRET object. `secrets:` (and `environment_variables:`) are
-# TOP-LEVEL keys — siblings of install/run at column 0, in both manifest layouts.
-# Do NOT nest them under `run:`. Uncomment when the app uses secrets.
-# See README → Secrets.
-# secrets:
-#   - name: SOME_API_KEY
-#     secret: DB.SCHEMA.API_KEY
-#   - name: SOME_USER_PASS
-#     secret: DB.SCHEMA.API_KEY_2
-#
-# environment_variables:
-#   - name: LOG_LEVEL
-#     value: "INFO"

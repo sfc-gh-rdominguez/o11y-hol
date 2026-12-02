@@ -117,7 +117,15 @@ just check "$C" 07_join_rate | grep -E '^\| (VARIANT|\(all\)|NAME|GATEWAY_CALLS|
 
 # The app's roles, granted to you, after the dynamic tables: recreating them drops their grants
 run "app-roles" just app-roles "$C"
+# 09_cases resolves one open producer case owed a refund; right after the first refresh there may be none yet
+open_case() { [[ "$(sf "USE ROLE TRACE_LAB_RL; SELECT COUNT(*) AS N FROM REFUND_TRACE_LAB.OUTCOMES.RUN_OUTCOMES o LEFT JOIN REFUND_TRACE_LAB.OUTCOMES.CASE_DECISIONS d ON d.RUN_ID = o.RUN_ID WHERE o.ORIGIN = 'producer' AND o.OUTCOME IN ('false_success', 'wrongful_denial') AND o.EXPECTED_STATUS = 'eligible' AND o.LEDGER_POSTED_CENTS < o.REQUESTED_CENTS AND o.AT >= DATEADD('hour', -24, SYSDATE()) AND d.RUN_ID IS NULL" | jq -r '.[-1][0].N')" -gt 0 ]]; }
+step="open case"; wait_for "an open producer case to resolve" 300 open_case
 step="cases"; just check "$C" 09_cases | grep -E '^\| (CHECK_|✓)'
+
+# The app on Snowflake App Runtime, owned by TRACE_LAB_RL; a rerun redeploys it in place
+run "app-deploy" just app-deploy "$C"
+step="app"; just check "$C" 10_app | grep -E '^\| (URL|CHECK_|✓)'
+app_url=$(just app-url "$C")
 
 trap - ERR
 cat <<EOF
@@ -130,11 +138,12 @@ Anthropic SDK and the gateway all trace each run under its RUN_ID
 through Snowpipe Streaming beside $history_runs history runs and the producer,
 and the dynamic tables join traces to outcomes at a 1-minute lag. You hold the
 app's reader and resolver roles; the app runs as you, and RESOLVE_CASE records
-who decided (09_cases resolved one). Start the app: just web-dev $C
+who decided (09_cases resolved one). The app is deployed to Snowflake App
+Runtime: $app_url (sign in with your Snowflake account).
 Running: the producer, the span sync task, and four dynamic tables, all on
 TRACE_LAB_WH. TRACE_LAB_IWH is created (suspended).
 The gateway spec now has enable_client_telemetry; teardown restores the snapshot.
-Pause:  just stop $C     (producer, task, dynamic tables, both warehouses)
+Pause:  just stop $C     (producer, task, dynamic tables, both warehouses, the app)
 Resume: just resume $C
 Remove: just teardown $C
 EOF

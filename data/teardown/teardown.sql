@@ -25,6 +25,10 @@ EXCEPTION
 END;
 $$;
 
+-- The app first, while its owner role still exists; its repository, code
+-- stage and build job go with the database
+DROP APPLICATION SERVICE IF EXISTS REFUND_TRACE_LAB.APP.TRACE_LAB_APP;
+
 -- Dropping the user revokes its PAT
 ALTER USER IF EXISTS TRACE_LAB_SVC UNSET NETWORK_POLICY;
 DROP USER IF EXISTS TRACE_LAB_SVC;

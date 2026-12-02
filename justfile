@@ -150,26 +150,37 @@ web-add +pkgs:
 web-test:
   docker compose --profile dev run --rm --no-deps web-dev sh -c "test -d node_modules/.bin || npm ci --no-audit --no-fund >/dev/null; npm test"
 
+# Deploy the app to Snowflake App Runtime as TRACE_LAB_RL (run after app-roles), wait until it
+# runs, and print its URL. Re-run to redeploy: same role, same service, same URL.
+app-deploy connection:
+  scripts/app-deploy.sh {{connection}}
+
+# The deployed app's URL
+app-url connection:
+  @snow sql -c {{connection}} --format json -q "USE ROLE TRACE_LAB_RL; SHOW APPLICATION SERVICES LIKE 'TRACE_LAB_APP' IN SCHEMA REFUND_TRACE_LAB.APP" | jq -r '.[-1][0].url | if . then "https://" + . else "not deployed: just app-deploy {{connection}}" end'
+
 # The app as SAR will run it: npm ci, next build, the standalone server on http://localhost:8080,
 # signed in as you through this connection
 app-up connection:
   SNOWFLAKE_CONNECTION={{connection}} docker compose --profile app up -d --build app
   @echo "✓ http://localhost:8080"
 
-# Pause for the day: stop the producer, the span sync and the dynamic tables, suspend both warehouses
+# Pause for the day: stop the producer, the span sync and the dynamic tables, suspend both warehouses and the app
 stop connection:
   -docker compose stop producer
   -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; USE SCHEMA REFUND_TRACE_LAB.OUTCOMES; ALTER TASK SYNC_TRACE_SPANS_TASK SUSPEND; ALTER DYNAMIC TABLE ROLLUP_BY_VARIANT SUSPEND; ALTER DYNAMIC TABLE ROLLUP_BY_VARIANT_SOURCE SUSPEND; ALTER DYNAMIC TABLE RUN_OUTCOMES SUSPEND; ALTER DYNAMIC TABLE GATEWAY_CALLS SUSPEND"
   -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_WH SUSPEND"
   -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER WAREHOUSE TRACE_LAB_IWH SUSPEND"
+  -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER APPLICATION SERVICE IF EXISTS REFUND_TRACE_LAB.APP.TRACE_LAB_APP SUSPEND"
 
-# Pick up after `just stop`: the span sync, the dynamic tables and the producer
+# Pick up after `just stop`: the span sync, the dynamic tables, the app and the producer
 resume connection:
   snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; USE SCHEMA REFUND_TRACE_LAB.OUTCOMES; ALTER DYNAMIC TABLE GATEWAY_CALLS RESUME; ALTER DYNAMIC TABLE RUN_OUTCOMES RESUME; ALTER DYNAMIC TABLE ROLLUP_BY_VARIANT RESUME; ALTER DYNAMIC TABLE ROLLUP_BY_VARIANT_SOURCE RESUME; ALTER TASK SYNC_TRACE_SPANS_TASK RESUME"
+  -snow sql -c {{connection}} -q "USE ROLE TRACE_LAB_RL; ALTER APPLICATION SERVICE IF EXISTS REFUND_TRACE_LAB.APP.TRACE_LAB_APP RESUME"
   just producer-up
 
 # Remove everything: the producer, then the gateway spec restored, then every Snowflake object the lab created
-[confirm("Stop the producer, restore the gateway spec, then drop REFUND_TRACE_LAB, TRACE_LAB_WH, TRACE_LAB_IWH, TRACE_LAB_SVC, its network policy and the TRACE_LAB roles? [y/N]")]
+[confirm("Stop the producer, restore the gateway spec, then drop the app, REFUND_TRACE_LAB, TRACE_LAB_WH, TRACE_LAB_IWH, TRACE_LAB_SVC, its network policy and the TRACE_LAB roles? [y/N]")]
 teardown connection:
   -docker compose down --rmi local --remove-orphans
   snow sql -c {{connection}} -f data/teardown/teardown.sql
