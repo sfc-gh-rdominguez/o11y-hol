@@ -97,6 +97,20 @@ def generate(seed: int = SEED) -> list[Request]:
     return out
 
 
+def sample(n: int, requests: list[Request] | None = None) -> list[str]:
+    """n request IDs, round-robin across categories in ID order, so every category runs."""
+    by_cat: dict[str, list[str]] = {}
+    for r in requests or generate():
+        by_cat.setdefault(r.category, []).append(r.request_id)
+    queues = list(by_cat.values())
+    out: list[str] = []
+    while len(out) < n and any(queues):
+        for q in queues:
+            if q and len(out) < n:
+                out.append(q.pop(0))
+    return sorted(out)
+
+
 def _q(v: object) -> str:
     if v is None:
         return "NULL"

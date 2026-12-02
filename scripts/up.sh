@@ -7,7 +7,8 @@ C="${1:?usage: just up <connection>}"
 cd "$(dirname "$0")/.."
 
 step=""
-trap 'echo; echo "✗ failed at: $step"' ERR
+history_pid=""
+trap 'echo; echo "✗ failed at: $step"; [[ -n "$history_pid" ]] && kill "$history_pid" 2>/dev/null' ERR
 
 run() { step="$1"; shift; echo; echo "▶ $step"; "$@"; }
 
@@ -17,7 +18,7 @@ wait_for() {
   local start=$SECONDS
   until "$@" >/dev/null 2>&1; do
     (( SECONDS - start > timeout )) && { echo "✗ timed out after ${timeout}s waiting for $label"; return 1; }
-    sleep 10
+    sleep 3
   done
   echo "✓ $label"
 }
@@ -53,17 +54,18 @@ live_pat=$(snow sql -c "$C" --role ACCOUNTADMIN --format json -q "SHOW USER PROG
 if [[ -s keys/trace_lab.pat && "$live_pat" == "1" ]]; then echo "· keys/trace_lab.pat is TRACE_LAB_SVC's active token, keeping it (just pat $C rotates)"; else run "pat" just pat "$C"; fi
 run "gateway-config" just gateway-config "$C"
 
-# Spans arrive within about a minute; wait for both sides of the spike
+# Spans arrive within about a minute: build the scenario meanwhile, then wait for both sides of the spike
 step="spike"; echo; echo "▶ $step"
 run_id=$(just spike "$C")
-wait_for "spike spans in AGENT_TRACE_TABLE (run $run_id)" 300 just check "$C" 02_gateway_span -D "run_id=$run_id"
+echo "· run $run_id sent; its spans land while the scenario builds"
 
 run "test" just test
 run "scenario" just scenario "$C"
 run "seed" just seed "$C"
 run "check ground truth" just check "$C" 03_ground_truth
-
 run "agents" just agents "$C"
+
+step="spike spans"; wait_for "spike spans in AGENT_TRACE_TABLE (run $run_id)" 300 just check "$C" 02_gateway_span -D "run_id=$run_id"
 
 # Runs stream their outcomes and events, which takes a key pair (the SDK takes no PAT)
 step="keypair"
@@ -76,6 +78,15 @@ remote_fp=$(sf "DESC USER TRACE_LAB_SVC" | jq -r '.[] | select(.property == "RSA
 echo "✓ TRACE_LAB_SVC has the local public key"
 run "streaming" just streaming "$C"
 
+# Data at scale (PRD 6.1). History is static and needs only the streaming tables, so it builds in the
+# background while the agent runs and their spans land; regenerate only if it isn't all there
+history_runs=5000000
+step="history"
+have=$(sf "SELECT COUNT(*) AS N FROM REFUND_TRACE_LAB.OUTCOMES.REFUND_OUTCOMES WHERE ORIGIN = 'history'" | jq -r '.[0].N')
+if [[ "$have" == "$history_runs" ]]; then echo; echo "· $have history runs already loaded, keeping them"
+else echo; echo "▶ history (background, logs/history.log)"; mkdir -p logs
+  just history "$C" "$history_runs" 90 >logs/history.log 2>&1 & history_pid=$!; fi
+
 run "run-one" just run-one "$C" all REQ-008
 step="agent runs"; wait_for "a run per variant, with gateway spans" 300 just check "$C" 04_agent_runs
 
@@ -85,17 +96,18 @@ run "telemetry" just telemetry "$C"
 step="trace match"; wait_for "every source on the RUN_ID trace and conversation" 300 just check "$C" 05_trace_match -D "since=$since"
 just check "$C" 05_trace_match -D "since=$since" | grep -E '^\| (SOURCE|gateway|langgraph|anthropic_sdk) '
 
-# Data at scale (PRD 6.1). History is static; regenerate only if it isn't all there
-history_runs=5000000
 step="history"
-have=$(sf "SELECT COUNT(*) AS N FROM REFUND_TRACE_LAB.OUTCOMES.REFUND_OUTCOMES WHERE ORIGIN = 'history'" | jq -r '.[0].N')
-if [[ "$have" == "$history_runs" ]]; then echo "· $have history runs already loaded, keeping them"; else run "history" just history "$C" "$history_runs" 90; fi
+if [[ -n "$history_pid" ]]; then
+  wait "$history_pid" || { tail -20 logs/history.log; false; }
+  echo "✓ $history_runs history runs"
+fi
 run "iwh" just iwh "$C"
 run "producer-up" just producer-up
 since=$(date -u '+%Y-%m-%d %H:%M:%S')
 run "simulate" just simulate "$C"
-step="event counts"; wait_for "180 agent runs streamed, the producer flowing, history at scale" 300 \
-  just check "$C" 06_event_counts -D "since=$since" -D runs=180 -D "history_runs=$history_runs"
+sim_runs=30   # just simulate's default: 10 requests on 3 variants
+step="event counts"; wait_for "$sim_runs agent runs streamed, the producer flowing, history at scale" 300 \
+  just check "$C" 06_event_counts -D "since=$since" -D runs=$sim_runs -D "history_runs=$history_runs"
 
 run "span-sync" just span-sync "$C"
 run "dts" just dts "$C"
@@ -114,7 +126,7 @@ cat <<EOF
 the seeded scenario's ground truth checks out (REQUEST_FACTS, RUN_TRUTH),
 REQ-008 ran end to end on swift, assured and precise, LangGraph, the
 Anthropic SDK and the gateway all trace each run under its RUN_ID
-(rates in OUTCOMES.TRACE_MATCH_RATES), the full simulation streamed
+(rates in OUTCOMES.TRACE_MATCH_RATES), a $sim_runs-run simulation streamed
 through Snowpipe Streaming beside $history_runs history runs and the producer,
 and the dynamic tables join traces to outcomes at a 1-minute lag. You hold the
 app's reader and resolver roles; the app runs as you, and RESOLVE_CASE records

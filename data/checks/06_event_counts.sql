@@ -1,5 +1,5 @@
 -- Phase 6: business events landed through Snowpipe Streaming, at scale.
--- just check <connection> 06_event_counts -D "since=<local time>" -D runs=180 -D history_runs=5000000
+-- just check <connection> 06_event_counts -D "since=<local time>" -D runs=30 -D history_runs=5000000
 USE ROLE TRACE_LAB_RL;
 USE WAREHOUSE TRACE_LAB_WH;
 USE SCHEMA REFUND_TRACE_LAB.OUTCOMES;

@@ -59,8 +59,7 @@ spike connection:
 
 # Scenario tables and the ground-truth views (REQUEST_FACTS, RUN_TRUTH)
 scenario connection:
-  snow sql -c {{connection}} -f data/migrations/005_scenario.sql
-  snow sql -c {{connection}} -f data/migrations/006_ground_truth.sql
+  snow sql -c {{connection}} -f data/migrations/005_scenario.sql -f data/migrations/006_ground_truth.sql
 
 # Seeded orders, payments, policy versions and 60 refund requests (same seed, same rows)
 seed connection:
@@ -101,9 +100,10 @@ fingerprint:
 streaming connection:
   snow sql -c {{connection}} -f data/migrations/008_streaming.sql
 
-# The full agent simulation: every seeded request on every variant, streamed (60 x 3)
-simulate connection workers="6":
-  @GATEWAY_URL="$(just gateway-url {{connection}})" uv run --quiet python -m lab.run --all --workers {{workers}}
+# The agent simulation, streamed: a sample of the seeded requests that covers every category, on
+# every variant (10 x 3 by default; just simulate <connection> 60 runs all of them)
+simulate connection requests="10" workers="10":
+  @GATEWAY_URL="$(just gateway-url {{connection}})" uv run --quiet python -m lab.run --sample {{requests}} --workers {{workers}}
 
 # Synthetic history at scale: just history <connection> [runs] [days]
 history connection runs="5000000" days="90":
@@ -128,16 +128,13 @@ span-sync connection:
 
 # Dynamic tables: GATEWAY_CALLS and RUN_OUTCOMES (incremental), then the rollups (full)
 dts connection:
-  snow sql -c {{connection}} -f data/migrations/012_dynamic_tables.sql
-  snow sql -c {{connection}} -f data/migrations/013_rollups.sql
+  snow sql -c {{connection}} -f data/migrations/012_dynamic_tables.sql -f data/migrations/013_rollups.sql
 
 # The app's roles, granted to you: TRACE_LAB_APP_READER_RL (read the outcomes) and
 # TRACE_LAB_APP_RESOLVER_RL (resolve cases through RESOLVE_CASE). The app has no identity of its
 # own; it runs as whoever uses it. Run after `dts`: recreating a dynamic table drops its grants.
 app-roles connection:
-  snow sql -c {{connection}} -f data/migrations/014_app_roles.sql
-  snow sql -c {{connection}} -f data/migrations/015_cases.sql
-  snow sql -c {{connection}} -f data/migrations/016_issues.sql
+  snow sql -c {{connection}} -f data/migrations/014_app_roles.sql -f data/migrations/015_cases.sql -f data/migrations/016_issues.sql
 
 # Hot-reloading app in Docker: next dev on http://localhost:3000 (Ctrl-C to stop). It signs in as
 # you, through this Snow CLI connection (~/.snowflake mounted read-only), with the resolver role.

@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from lab.scenario import CATEGORIES, POLICIES, POLICY_CHANGE, generate, to_sql
+from lab.scenario import CATEGORIES, POLICIES, POLICY_CHANGE, generate, sample, to_sql
 
 
 def window_on(day):
@@ -45,3 +45,11 @@ def test_prior_refunds_only_for_duplicates():
     assert sql.count("'LED-ORD-") == CATEGORIES["already_refunded"][0]
     for r in generate():
         assert r.order_date + timedelta(days=1) <= r.requested_at.date()
+
+
+def test_sample_covers_every_category():
+    by_id = {r.request_id: r.category for r in generate()}
+    ids = sample(10)
+    assert len(ids) == len(set(ids)) == 10
+    assert {by_id[i] for i in ids} == set(CATEGORIES)
+    assert sample(10) == ids

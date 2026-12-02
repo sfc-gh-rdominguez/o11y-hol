@@ -2,7 +2,8 @@
 
     uv run python -m lab.run --variant swift --request REQ-008
     uv run python -m lab.run --variant all --request REQ-002 REQ-004 REQ-008
-    uv run python -m lab.run --all --workers 6          # the full simulation, 60 x 3
+    uv run python -m lab.run --sample 10 --workers 10   # every category, 10 x 3
+    uv run python -m lab.run --all --workers 6          # every seeded request, 60 x 3
 
 Prints one JSON line per run. Outcomes and step events go to REFUND_OUTCOMES
 and REFUND_EVENTS through Snowpipe Streaming. Needs SNOWFLAKE_ACCOUNT and
@@ -18,7 +19,7 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from lab import telemetry
+from lab import scenario, telemetry
 from lab.agents import VARIANTS, build
 from lab.gateway import GatewayModel, gateway_url, read_pat
 from lab.store import SnowflakeStore, connect, outcome_row
@@ -58,12 +59,13 @@ def main() -> None:
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--request", nargs="+")
     g.add_argument("--all", action="store_true", help="every seeded request")
+    g.add_argument("--sample", type=int, help="this many requests, spread across every category")
     p.add_argument("--workers", type=int, default=1)
     a = p.parse_args()
 
     provider = telemetry.setup(gateway_url(os.environ["GATEWAY_URL"]), read_pat())
     streams = Streams(["REFUND_EVENTS", "REFUND_OUTCOMES"], name="agents")
-    requests = _store().request_ids() if a.all else a.request
+    requests = _store().request_ids() if a.all else scenario.sample(a.sample) if a.sample else a.request
     jobs = [(v, r) for r in requests for v in (VARIANTS if a.variant == "all" else [a.variant])]
     failed = 0
     try:
