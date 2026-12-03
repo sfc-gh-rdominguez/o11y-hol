@@ -122,7 +122,7 @@ producer-up rate="0.65":
 producer-logs:
   docker compose logs -f producer
 
-# Copy the lab's spans out of AGENT_TRACE_TABLE every minute (a dynamic table can't read it)
+# Copy the lab's spans out of AGENT_TRACE_TABLE every minute (today, a dynamic table can't refresh from it)
 span-sync connection:
   snow sql -c {{connection}} -f data/migrations/011_span_sync.sql
 

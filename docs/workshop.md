@@ -80,7 +80,7 @@ just service-user <c>
 just pat <c>
 just gateway-config <c>
 just spike <c>            # prints a RUN_ID
-just check <c> 02_gateway_span -D run_id=<RUN_ID>   # spans land within about a minute
+just check <c> 02_gateway_span -D run_id=<RUN_ID>   # spans usually land within 20 seconds
 ```
 
 Each command does one thing:
@@ -192,7 +192,8 @@ adds three kinds of synthetic data. Every row is labeled with where it came
 from.
 
 - **`history`** generates 5 million runs over the last 90 days, in SQL, with
-  the same agents, flaws and payment system. It's the long step.
+  the same agents, flaws and payment system. It takes about a minute; run it
+  first and wait for it before the rest of this part.
 - **`producer-up`** starts a Docker container that streams new synthetic runs
   continuously at 0.65 runs per second, the history's own rate. It sends every
   table those runs touch through Snowpipe Streaming.
@@ -216,8 +217,8 @@ just check <c> 07_join_rate   # the first refreshes take a minute or two
 ```
 
 `span-sync` creates a task that copies the lab's spans out of
-`AGENT_TRACE_TABLE` into `TRACE_SPANS` every minute. A dynamic table can't read
-`AGENT_TRACE_TABLE` directly. Spans can arrive late, so each run re-reads the
+`AGENT_TRACE_TABLE` into `TRACE_SPANS` every minute. Today, a dynamic table can't
+refresh directly from `AGENT_TRACE_TABLE`. Spans can arrive late, so each run re-reads the
 last 15 minutes and merges on trace and span ID.
 
 `dts` builds four dynamic tables, each with a one-minute target lag:
@@ -276,7 +277,7 @@ path the app takes, and checks that a second attempt is refused.
 ## Part 9: Deploy the app to Snowflake App Runtime
 
 ```bash
-just app-deploy <c>           # a few minutes: upload, remote build, deploy
+just app-deploy <c>           # about 3.5 minutes: upload, remote build, deploy
 just check <c> 10_app
 just app-url <c>              # the URL again, any time
 ```

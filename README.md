@@ -96,7 +96,8 @@ which closes the loop.
 ## Getting started
 
 The workshop builds this one step at a time, following
-[docs/workshop.md](docs/workshop.md), with a pause after each part. Start with:
+[docs/workshop.md](docs/workshop.md), with a pause after each part. Commands run
+through [just](https://github.com/casey/just). Start with:
 
 ```bash
 cp .env.example .env      # set SNOWFLAKE_ACCOUNT to ORGNAME-ACCOUNTNAME

@@ -433,11 +433,12 @@ just doctor &lt;connection&gt;</pre>
           <div class="src">Agent framework</div><div class="arrow"></div><div class="wh">Graph and step spans</div>
           <div class="src">Model SDK</div><div class="arrow"></div><div class="wh">Client calls, retries</div>
           <div class="src">Model gateway</div><div class="arrow"></div><div class="wh">Model, tokens, status</div>
+          <div class="src">Agent's tools</div><div class="arrow"></div><div class="wh">Tool-call spans</div>
         </div>
-        <p class="caption">Usually exported to an observability vendor.</p></div>
+        <p class="caption">Tool spans arrive via client telemetry (as in this lab) or gateway MCP calls. Usually exported to an observability vendor.</p></div>
       <div class="card"><h3>Business data</h3>
         <div class="lanes">
-          <div class="src">Agent's tools</div><div class="arrow"></div><div class="wh">Events as they happen</div>
+          <div class="src">Business events</div><div class="arrow"></div><div class="wh">Requests and decisions</div>
           <div class="src">System of record</div><div class="arrow"></div><div class="wh">Ledger, orders, cases</div>
           <div class="src">People</div><div class="arrow"></div><div class="wh">Reviews and corrections</div>
         </div>
@@ -452,21 +453,22 @@ just doctor &lt;connection&gt;</pre>
     <h2>Every run goes from model call to business outcome in one account</h2>
     <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding-bottom:4vh">
     <div class="track2">
-      <div class="phase" style="grid-column: 2 / 4">Land it</div>
+      <div class="phase" style="grid-column: 2 / 4">Land it, in parallel</div>
       <div class="phase" style="grid-column: 4 / 5">Join it</div>
       <div class="phase" style="grid-column: 5 / 8">Act on it</div>
       <div class="rail"></div>
       <div class="end" style="grid-column:1">Model<br>call</div>
       <div class="node" style="grid-column:2">1</div>
       <div class="node" style="grid-column:3">2</div>
+      <div class="end" style="grid-column: 2 / 4">+</div>
       <div class="node" style="grid-column:4">3</div>
       <div class="node" style="grid-column:5">4</div>
       <div class="node" style="grid-column:6">5</div>
       <div class="node" style="grid-column:7">6</div>
       <div class="end out" style="grid-column:8">Business<br>outcome</div>
-      <div class="lbl2" style="grid-column:2"><strong>AI Gateway</strong><span>Records every model call as OTel spans</span></div>
-      <div class="lbl2" style="grid-column:3"><strong>Snowpipe Streaming v2</strong><span>Lands business events in seconds</span></div>
-      <div class="lbl2" style="grid-column:4"><strong>Dynamic Tables</strong><span>Join traces to outcomes, incrementally</span></div>
+      <div class="lbl2" style="grid-column:2"><strong>AI Gateway</strong><span>Lands traces: model calls and client spans</span></div>
+      <div class="lbl2" style="grid-column:3"><strong>Snowpipe Streaming v2</strong><span>Lands business events, side by side</span></div>
+      <div class="lbl2" style="grid-column:4"><strong>Dynamic Tables</strong><span>Join both streams on the run ID</span></div>
       <div class="lbl2" style="grid-column:5"><strong>Interactive Warehouse</strong><span>Serves the app's reads with low latency</span></div>
       <div class="lbl2" style="grid-column:6"><strong>AI_COMPLETE</strong><span>Explains each issue as typed fields</span></div>
       <div class="lbl2" style="grid-column:7"><strong>App Runtime</strong><span>Puts it in front of the people who fix it</span></div>
@@ -592,11 +594,11 @@ just up &lt;connection&gt;</pre>
   <section class="slide wt">
     <div class="where"><span>Setup</span><span class="on">Land</span><span>Join</span><span>Act</span></div>
     <div class="eyebrow">Part 2 &middot; AI Gateway</div>
-    <h2>One gateway spec turns on tracing for every model call</h2>
+    <h2>One gateway spec traces model calls and opens a destination for client telemetry</h2>
     <div class="runbar"><b>You run</b><code>just gateway-snapshot &lt;c&gt;</code><code>just service-user &lt;c&gt;</code><code>just pat &lt;c&gt;</code><code>just gateway-config &lt;c&gt;</code><code>just spike &lt;c&gt;</code></div>
     <div class="center-v">
       <div class="code2">
-        <div class="card"><h3>004_gateway_config.sql &middot; log every call</h3><pre class="tight"><span class="k">ALTER AI GATEWAY</span> SNOWFLAKE
+        <div class="card"><h3>004_gateway_config.sql &middot; log calls, accept client spans</h3><pre class="tight"><span class="k">ALTER AI GATEWAY</span> SNOWFLAKE
   <span class="k">FROM SPECIFICATION</span> $$
 schema_version: 1
 models:
@@ -647,7 +649,7 @@ channel.append_rows(rows, tok, tok)</pre></div>
     <div class="where"><span>Setup</span><span class="on">Land</span><span>Join</span><span>Act</span></div>
     <div class="eyebrow">Part 5 &middot; Three OTel sources</div>
     <h2>Three OTel sources describe each run, and one ID joins them</h2>
-    <div class="runbar"><b>You run</b><code>just telemetry &lt;c&gt;</code><code>just check &lt;c&gt; 05_trace_match -D since=&hellip;</code><span class="wait">Spans land in about a minute</span></div>
+    <div class="runbar"><b>You run</b><code>just telemetry &lt;c&gt;</code><code>just check &lt;c&gt; 05_trace_match -D since=&hellip;</code><span class="wait">About a minute</span></div>
     <div class="center-v">
       <div class="flow">
         <div class="card"><h3 class="plain">Where spans come from</h3>
@@ -673,7 +675,7 @@ channel.append_rows(rows, tok, tok)</pre></div>
     <div class="where"><span>Setup</span><span>Land</span><span>Join</span><span class="on">Act</span></div>
     <div class="eyebrow">Part 6 &middot; While 5M runs of history load</div>
     <h2>Route the app's reads to an interactive warehouse</h2>
-    <div class="runbar"><b>You run</b><code>just history &lt;c&gt;</code><code>just iwh &lt;c&gt;</code><code>just producer-up</code><code>just simulate &lt;c&gt;</code><span class="wait">History is the long step</span></div>
+    <div class="runbar"><b>You run</b><code>just history &lt;c&gt;</code><code>just iwh &lt;c&gt;</code><code>just producer-up</code><code>just simulate &lt;c&gt;</code><span class="wait">History first, about a minute</span></div>
     <div class="center-v">
       <div class="cols">
         <table class="tight"><thead><tr><th></th><th>TRACE_LAB_IWH</th><th>TRACE_LAB_WH</th></tr></thead><tbody>
@@ -718,7 +720,7 @@ channel.append_rows(rows, tok, tok)</pre></div>
 <span class="k">AS SELECT</span> TRACE_ID, CONVERSATION_ID, ...</pre>
           <p class="caption">Incremental refresh is what keeps a one-minute lag affordable at this scale.</p></div>
       </div>
-      <div class="callout"><strong>Watch out:</strong> a dynamic table can't read <code>AGENT_TRACE_TABLE</code> directly, so a one-minute task first copies the spans into a regular table.</div>
+      <div class="callout"><strong>Watch out:</strong> today, a dynamic table can't refresh directly from <code>AGENT_TRACE_TABLE</code>, so a one-minute task first copies the spans into a regular table.</div>
     </div>
   </section>
 
@@ -753,7 +755,7 @@ channel.append_rows(rows, tok, tok)</pre></div>
     <div class="where"><span>Setup</span><span>Land</span><span>Join</span><span class="on">Act</span></div>
     <div class="eyebrow">Part 9 &middot; Deploy</div>
     <h2>Deploy into the lab&rsquo;s own schema, as the lab&rsquo;s own role</h2>
-    <div class="runbar"><b>You run</b><code>just app-deploy &lt;c&gt;</code><code>just check &lt;c&gt; 10_app</code><code>just app-url &lt;c&gt;</code><span class="wait">A few minutes</span></div>
+    <div class="runbar"><b>You run</b><code>just app-deploy &lt;c&gt;</code><code>just check &lt;c&gt; 10_app</code><code>just app-url &lt;c&gt;</code><span class="wait">About 3.5 minutes</span></div>
     <div class="center-v">
       <div class="code2">
         <div class="card"><h3>web/app.yml &middot; where it lands</h3><pre class="tight">version: 2
@@ -872,6 +874,14 @@ run:
       <li><div><strong><code>just clean-local</code></strong><span>Deletes the PAT and key pair in <code>keys/</code>. Keeps your <code>.env</code>.</span></div></li>
       <li><div><strong>Not done yet? <code>just stop &lt;c&gt;</code></strong><span>Suspends the producer, task, dynamic tables, warehouses and app; <code>just resume &lt;c&gt;</code> picks up where you left off.</span></div></li>
     </ol>
+  </section>
+
+  <!-- 23. THANK YOU (dark) -->
+  <section class="slide title-slide">
+    <div class="eyebrow">Hands-on lab</div>
+    <h1>Thank you</h1>
+    <p>The traces said every agent was healthy. Now you can see what they cost.</p>
+    <div class="meta"><p>Rob Dominguez, Data Platform Architect | Snowflake</p><p>github.com/sfc-gh-rdominguez/o11y-hol</p></div>
   </section>
 
 </div>
